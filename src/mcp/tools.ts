@@ -485,6 +485,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
             enum: ['diff', 'generate', 'apply', 'rollback', 'status'],
           },
           steps: { type: 'number', description: 'Number of migrations to roll back' },
+          to: { type: 'string', description: 'Migration filename to roll back to (--to <migration-file>)' },
           preview: { type: 'boolean', description: 'Preview SQL without executing it', default: false },
           confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
         },
@@ -493,7 +494,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       annotations: {
         title: 'Run an AN5 migration action', destructiveHint: true, openWorldHint: true },
       async handler(args) {
-        const allowedOptions = ['action', 'steps', 'preview', 'confirm'];
+        const allowedOptions = ['action', 'steps', 'to', 'preview', 'confirm'];
         if (Object.keys(args).some(key => !allowedOptions.includes(key))) throw new Error('Unknown migration option; use preview to inspect SQL');
         const action = String(args.action);
         const mutating = action === 'apply' || action === 'rollback';
@@ -504,11 +505,28 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
           throw new Error(`Pass confirm: true to run the "${action}" migration action.`);
         }
 
+        if ((args.steps !== undefined || args.to !== undefined) && action !== 'rollback') {
+          throw new Error('The steps and to options are only supported for the rollback migration action.');
+        }
+        if (args.steps !== undefined && args.to !== undefined) {
+          throw new Error('Pass either steps or to for rollback, not both.');
+        }
+
         const ws = resolve();
         const extra: string[] = [];
         if (mutating && args.preview === true) extra.push('--preview');
-        if (action === 'rollback' && typeof args.steps === 'number') {
+        if (action === 'rollback' && args.steps !== undefined) {
+          if (typeof args.steps !== 'number' || !Number.isSafeInteger(args.steps) || args.steps < 1) {
+            throw new Error('Rollback steps must be a positive integer.');
+          }
           extra.push(String(args.steps));
+        }
+        if (action === 'rollback' && args.to !== undefined) {
+          const target = typeof args.to === 'string' ? args.to.trim() : '';
+          if (!target || target.startsWith('-') || target.includes('/') || target.includes('\\') || target.includes('..')) {
+            throw new Error('Rollback target must be a migration filename without path separators.');
+          }
+          extra.push('--to', target);
         }
         return runOrmScript(ws, `db:migrate:${action}`, extra);
       },

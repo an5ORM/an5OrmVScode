@@ -108,8 +108,14 @@ test('migration script runs in workspace with a single argument delimiter and se
     const ws = { ...resolveWorkspace(dir), ormDir: undefined, connectionString: 'sqlite:temporary.sqlite' };
     const tool = createTools(() => ws).find(t => t.name === 'an5_migrate');
     await assert.rejects(tool.handler({ action: 'rollback', unknownOption: true, confirm: true }), /Unknown migration option/);
+    await assert.rejects(tool.handler({ action: 'rollback', steps: 1, to: '20260101_init.sql', confirm: true }), /not both/);
+    await assert.rejects(tool.handler({ action: 'apply', to: '20260101_init.sql', confirm: true }), /only supported for the rollback/);
+    await assert.rejects(tool.handler({ action: 'rollback', steps: 0, confirm: true }), /positive integer/);
+    await assert.rejects(tool.handler({ action: 'rollback', to: '../20260101_init.sql', confirm: true }), /migration filename/);
     const result = await tool.handler({ action: 'rollback', steps: 2, preview: true, confirm: true });
     assert.match(result, /AN5_ARGS=\["--preview","2"\]/);
+    const toResult = await tool.handler({ action: 'rollback', to: '20260101_init.sql', preview: true, confirm: true });
+    assert.match(toResult, /AN5_ARGS=\["--preview","--to","20260101_init.sql"\]/);
     assert.ok(result.includes(`AN5_ROOT=${dir}`));
     assert.ok(result.includes('AN5_ENV=sqlite:temporary.sqlite'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

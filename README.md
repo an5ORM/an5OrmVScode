@@ -134,7 +134,7 @@ so VS Code shows a confirmation dialog, **and** they require an explicit
 | `an5_generate_client` | Generate client code for TypeScript/Python/.NET/Go/Rust/Java/Kotlin/Swift |
 | `an5_push_schema` | Create tables and missing columns from the schema |
 | `an5_pull_schema` | Introspect the database into `.an5` files |
-| `an5_migrate` | `diff`, `generate`, `apply`, `rollback`, `status` |
+| `an5_migrate` | `diff`, `generate`, `apply`, `rollback` (`steps` / `to`), `status` (with `preview`) |
 | `an5_seed` | Insert the ORM seed data |
 
 
