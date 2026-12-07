@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Hardened the Chromium headless connection-webview browser test (`test/webview-browser.test.js`) with container-safe Chrome flags, a 60s launch timeout, explicit timeout/signal error checks, a single transient startup retry, and coverage for vector DB connection parsing and Data & Vector Explorer rendering.
+
 ## [1.3.9] - 2026-11-28
 
 ### Changed

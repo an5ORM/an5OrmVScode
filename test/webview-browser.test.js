@@ -6,6 +6,43 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const chrome = process.env.AN5_TEST_CHROME || '/usr/bin/google-chrome';
 
+function runChromeDomDump(chromePath, fileUrl, baseDir) {
+  let lastResult;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const result = spawnSync(
+      chromePath,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-gpu',
+        '--disable-dev-shm-usage',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-background-networking',
+        '--disable-component-update',
+        '--disable-sync',
+        '--disable-extensions',
+        '--metrics-recording-only',
+        '--mute-audio',
+        '--disable-features=Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider',
+        '--allow-file-access-from-files',
+        `--user-data-dir=${path.join(baseDir, `chrome-${attempt}`)}`,
+        '--window-size=420,1000',
+        '--virtual-time-budget=1500',
+        '--dump-dom',
+        fileUrl,
+      ],
+      { encoding: 'utf8', timeout: 60000, maxBuffer: 2 * 1024 * 1024 }
+    );
+    lastResult = result;
+    const stdout = result.stdout || '';
+    if (/data-test-result="passed"/.test(stdout) || /data-test-result="failed:/.test(stdout)) {
+      return result;
+    }
+  }
+  return lastResult;
+}
+
 test('connection webview handles edits, XSS names, busy state and narrow layouts in Chromium', { skip: !fs.existsSync(chrome) }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-webview-browser-'));
   try {
@@ -111,14 +148,36 @@ test('connection webview handles edits, XSS names, busy state and narrow layouts
       [...document.querySelectorAll('.profile-actions button')].find(b=>b.textContent==='Edit').click();
       check(!document.getElementById('builderSection').classList.contains('hidden'), 'Edit with semicolon sqlserver URI must open Visual Builder');
       check(document.getElementById('fHost').value==='localhost'&&document.getElementById('fPort').value==='1433'&&document.getElementById('fDatabase').value==='mydb'&&document.getElementById('fUser').value==='sa'&&document.getElementById('fPassword').value==='secret'&&document.getElementById('fTrustServerCertificate').checked&&!document.getElementById('fEncrypt').checked, 'Edit must populate MSSQL semicolon fields');
+      const qdrantUri='qdrant:https://cloud.qdrant.io:6333?collection=docs&timeoutMs=5000&apiKey=qsecret';
+      window.dispatchEvent(new MessageEvent('message',{data:{...window.fixture,root:'/other/workspace',profiles:[{id:'qd1',name:'Qdrant Cloud',provider:'qdrant',connectionString:qdrantUri}],busy:false}}));
+      [...document.querySelectorAll('.profile-actions button')].find(b=>b.textContent==='Edit').click();
+      check(!document.getElementById('builderSection').classList.contains('hidden'), 'Edit with qdrant URI must open Visual Builder');
+      check(document.getElementById('fVectorHost').value==='cloud.qdrant.io'&&document.getElementById('fVectorPort').value==='6333'&&document.getElementById('fVectorHttps').checked&&document.getElementById('fVectorCollection').value==='docs'&&document.getElementById('fVectorExtra').value==='5000'&&document.getElementById('fVectorToken').value==='qsecret', 'Edit must populate vector DB fields');
+      check(!document.getElementById('previewUri').textContent.includes('qsecret'), 'Vector URI preview must mask API key');
+      window.dispatchEvent(new MessageEvent('message',{data:{...window.fixture,root:'/other/workspace',configureMode:false,models:[{name:'Document',tableName:'documents',hasVector:true,fields:[{name:'embedding',sqlType:'Vector(4)'}]}],busy:false}}));
+      check(document.getElementById('explorerModel').value==='documents', 'Explorer must select loaded schema model');
+      window.dispatchEvent(new MessageEvent('message',{data:{type:'explorerResult',action:'rows',table:'documents',latencyMs:4,rows:[{id:1,title:'<img src=x onerror="window.explorerInjected=true">',embedding:[0.25,0.5,0.75,1]}]}}));
+      check(!document.getElementById('explorerResults').classList.contains('hidden')&&!document.querySelector('#explorerResults img')&&!window.explorerInjected, 'Explorer rows must render safely as text');
+      check([...document.getElementById('explorerVectorMode').options].some(o=>o.value==='row:0'), 'Explorer must detect row vector arrays');
+      document.getElementById('explorerVectorMode').value='row:0';
+      document.getElementById('explorerVectorSearch').click();
+      const vecMsg=window.sent.filter(m=>m.type==='explorer'&&m.action==='vector').at(-1);
+      check(vecMsg&&vecMsg.table==='documents'&&JSON.stringify(vecMsg.vector)==='[0.25,0.5,0.75,1]', 'Explorer vector search must send selected row vector');
 
       document.body.dataset.testResult='passed';
     }catch(e){document.body.dataset.testResult='failed: '+e.message}},200);`;
     let html = fs.readFileSync(path.join(media, 'connections.html'), 'utf8').replaceAll('__CSP__', 'file:').replaceAll('__NONCE__', 'testnonce').replace('__LOGO__', 'file://' + path.resolve(media, '../icons/an5-64x64.svg')).replace('__CSS__', 'connections.css').replace('__SCRIPT__', 'connections.js');
     html = html.replace('<script nonce="testnonce" src=', `<script nonce="testnonce">${stub}</script><script nonce="testnonce" src=`).replace('</body>', `<script nonce="testnonce">${assertions}</script></body>`);
     const file = path.join(dir, 'index.html'); fs.writeFileSync(file, html);
-    const result = spawnSync(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--allow-file-access-from-files', `--user-data-dir=${path.join(dir, 'chrome')}`, '--window-size=420,1000', '--virtual-time-budget=1000', '--dump-dom', `file://${file}`], { encoding: 'utf8', timeout: 20000, maxBuffer: 2 * 1024 * 1024 });
-    assert.equal(result.status, 0, result.error?.message);
-    assert.match(result.stdout, /data-test-result="passed"/, result.stdout.match(/data-test-result="[^"]+"/)?.[0] || 'Browser assertions did not complete');
+    const result = runChromeDomDump(chrome, `file://${file}`, dir);
+    assert.ifError(result.error);
+    assert.equal(result.signal, null, `Chrome terminated by signal ${result.signal}: ${result.stderr || ''}`);
+    assert.equal(result.status, 0, result.stderr || 'Chrome exited with non-zero status');
+    const statusAttr = result.stdout.match(/data-test-result="[^"]+"/)?.[0];
+    assert.match(
+      result.stdout,
+      /data-test-result="passed"/,
+      statusAttr || `Browser assertions did not complete (stderr: ${(result.stderr || '').trim().slice(0, 500)})`
+    );
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
