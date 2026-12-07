@@ -159,12 +159,56 @@ test('MCP generation honors language/output and rejects symlink escapes', async 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); }
 });
 
-test('cleanup MCP tools validate options and execute preview/cleanup against SQLite via @an5/orm', async () => {
+test('cleanup MCP tools validate options and pass preview flag to workspace db:cleanup', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-cleanup-cmd-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { 'db:cleanup': 'node cleanup-inspect.js' } }));
+  fs.writeFileSync(path.join(dir, 'cleanup-inspect.js'), 'console.log("CLEANUP_ARGS=" + JSON.stringify(process.argv.slice(2))); console.log("CLEANUP_ENV=" + process.env.DATABASE_URL);');
+  try {
+    const ws = { ...resolveWorkspace(dir), ormDir: undefined, connectionString: 'sqlite:cleanup-test.sqlite' };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+
+    await assert.rejects(tools.an5_preview_cleanup.handler({ extra: true }), /does not accept parameters/);
+    await assert.rejects(tools.an5_cleanup.handler({}), /confirm: true/);
+    await assert.rejects(tools.an5_cleanup.handler({ confirm: false }), /confirm: true/);
+    await assert.rejects(tools.an5_cleanup.handler({ confirm: true, extra: true }), /Unknown cleanup option/);
+    await assert.rejects(tools.an5_cleanup.handler({ confirm: true, preview: 'yes' }), /must be a boolean/);
+
+    const previewOut = await tools.an5_preview_cleanup.handler({});
+    assert.match(previewOut, /CLEANUP_ARGS=\["--preview"\]/);
+    assert.ok(previewOut.includes('CLEANUP_ENV=sqlite:cleanup-test.sqlite'));
+
+    const cleanupPreviewOut = await tools.an5_cleanup.handler({ preview: true, confirm: true });
+    assert.match(cleanupPreviewOut, /CLEANUP_ARGS=\["--preview"\]/);
+
+    const cleanupExecOut = await tools.an5_cleanup.handler({ confirm: true });
+    assert.match(cleanupExecOut, /CLEANUP_ARGS=\[\]/);
+
+    // Also verify missing db:cleanup entry point reports a clear message when no npm script exists.
+    const noScriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-cleanup-missing-'));
+    try {
+      const legacyOrmDir = path.join(noScriptDir, 'orm');
+      fs.mkdirSync(path.join(legacyOrmDir, 'dist'), { recursive: true });
+      const missingWs = { ...resolveWorkspace(noScriptDir), ormDir: legacyOrmDir, connectionString: 'sqlite::memory:' };
+      const missingTools = Object.fromEntries(createTools(() => missingWs).map(t => [t.name, t]));
+      await assert.rejects(missingTools.an5_preview_cleanup.handler({}), /does not provide a runnable "db:cleanup"/);
+    } finally {
+      fs.rmSync(noScriptDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const installedOrmDir = path.dirname(require.resolve('@an5/orm/package.json'));
+const hasOrmCleanup =
+  fs.existsSync(path.join(installedOrmDir, 'dist', 'cleanup.js')) ||
+  fs.existsSync(path.join(installedOrmDir, 'cleanup.ts'));
+
+test('cleanup MCP tools execute preview/cleanup against SQLite via @an5/orm', { skip: !hasOrmCleanup && 'installed @an5/orm lacks db:cleanup' }, async () => {
   const { createAn5Adapter } = require('@an5/adapters');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-cleanup-'));
   const dbFile = path.join(dir, 'cleanup.sqlite');
   const connectionString = `sqlite:${dbFile}`;
-  const ormDir = path.dirname(require.resolve('@an5/orm/package.json'));
   fs.mkdirSync(path.join(dir, 'an5Schema'));
   fs.writeFileSync(path.join(dir, 'an5Schema', 'models.an5'), 'model KeepUser {\n  id INTEGER @id\n  @@map("keep_users")\n}\n');
   fs.writeFileSync(path.join(dir, 'an5Orm.config.js'), `module.exports = { schemaDir: 'an5Schema' };\n`);
@@ -179,14 +223,8 @@ test('cleanup MCP tools validate options and execute preview/cleanup against SQL
   }
 
   try {
-    const ws = { ...resolveWorkspace(dir), ormDir, connectionString };
+    const ws = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString };
     const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
-
-    await assert.rejects(tools.an5_preview_cleanup.handler({ extra: true }), /does not accept parameters/);
-    await assert.rejects(tools.an5_cleanup.handler({}), /confirm: true/);
-    await assert.rejects(tools.an5_cleanup.handler({ confirm: false }), /confirm: true/);
-    await assert.rejects(tools.an5_cleanup.handler({ confirm: true, extra: true }), /Unknown cleanup option/);
-    await assert.rejects(tools.an5_cleanup.handler({ confirm: true, preview: 'yes' }), /must be a boolean/);
 
     const previewOutput = await tools.an5_preview_cleanup.handler({});
     assert.match(previewOutput, /stale_orphan/);
