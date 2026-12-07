@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- Added `db:cleanup` (`--preview`) command support across `projectCommand` (`dist/cli.js`, `dist/cleanup.js`, `cleanup.ts`, and workspace npm scripts), VS Code commands (`AN5: Preview Database Cleanup` and `AN5: Clean Up Database Schema` with modal confirmation), Status Bar QuickPick, Project Actions sidebar, and Workspace Tooling webview.
+- Added MCP tools `an5_preview_cleanup` (read-only dry-run via `db:cleanup --preview`) and `an5_cleanup` (destructive cleanup requiring `confirm: true`, with optional `preview: true` and strict option validation).
+
 ### Fixed
 - Hardened the Chromium headless connection-webview browser test (`test/webview-browser.test.js`) with container-safe Chrome flags, a 60s launch timeout, explicit timeout/signal error checks, a single transient startup retry, and coverage for vector DB connection parsing and Data & Vector Explorer rendering.
 

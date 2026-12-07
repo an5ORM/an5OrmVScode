@@ -76,6 +76,18 @@
         "icon": "$(cloud-download)"
       },
       {
+        "command": "an5.cleanupPreview",
+        "title": "AN5: Preview Database Cleanup",
+        "category": "AN5 ORM",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "an5.cleanup",
+        "title": "AN5: Clean Up Database Schema",
+        "category": "AN5 ORM",
+        "icon": "$(trash)"
+      },
+      {
         "command": "an5.openConfig",
         "title": "AN5: Open an5Orm Configuration File",
         "category": "AN5 ORM",

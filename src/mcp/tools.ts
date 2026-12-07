@@ -325,6 +325,20 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     },
 
     {
+      name: 'an5_preview_cleanup',
+      description:
+        'Preview orphan views, blocking foreign keys, and tables that db:cleanup would drop relative to the .an5 schema without modifying the database (dry-run).',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: { title: 'Preview AN5 database cleanup (dry-run)', ...readOnly },
+      async handler(args) {
+        if (Object.keys(args).length > 0) {
+          throw new Error('an5_preview_cleanup does not accept parameters.');
+        }
+        return runOrmScript(resolve(), 'db:cleanup', ['--preview']);
+      },
+    },
+
+    {
       name: 'an5_describe_table',
       description:
         'Describe a table: prefer the .an5 model when one exists, otherwise read the live column metadata from the database.',
@@ -547,6 +561,35 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       async handler(args) {
         assertConfirmed('an5_seed', args);
         return runOrmScript(resolve(), 'db:seed');
+      },
+    },
+
+    {
+      name: 'an5_cleanup',
+      description:
+        'Drop orphan views, blocking foreign keys, and tables not represented in the .an5 schema (db:cleanup). Supports preview: true for a dry-run plan; dropping objects requires explicit confirmation (confirm: true).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          preview: { type: 'boolean', description: 'Preview cleanup plan without dropping anything (--preview)', default: false },
+          confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
+        },
+        required: ['confirm'],
+        additionalProperties: false,
+      },
+      annotations: {
+        title: 'Clean up orphan AN5 database objects', destructiveHint: true, openWorldHint: true },
+      async handler(args) {
+        const allowedOptions = ['preview', 'confirm'];
+        if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
+          throw new Error('Unknown cleanup option; supported options are preview and confirm.');
+        }
+        assertConfirmed('an5_cleanup', args);
+        if (args.preview !== undefined && typeof args.preview !== 'boolean') {
+          throw new Error('Cleanup preview option must be a boolean.');
+        }
+        const extra = args.preview === true ? ['--preview'] : [];
+        return runOrmScript(resolve(), 'db:cleanup', extra);
       },
     },
   ];

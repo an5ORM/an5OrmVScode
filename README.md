@@ -64,10 +64,7 @@ copies `connectionString: process.env.DATABASE_URL,` for use inside `module.expo
 The extension never rewrites an existing JavaScript config automatically.
 
 The **Schema Explorer** shows declarations without automatically connecting to a database.
-**Project Actions** provides Generate, Push, Pull and MCP configuration shortcuts. Push and
-Pull require confirmation. Workspace scripts run from the workspace root; generation can
-also use the installed ORM's compiled generator. Database command entry points must be
-available locally or provided by workspace npm scripts. No package is downloaded as a fallback.
+**Project Actions** provides Generate, Push, Pull, Cleanup Preview, Cleanup and MCP configuration shortcuts. Push, Pull and Cleanup require confirmation. Workspace scripts run from the workspace root; generation can also use the installed ORM's compiled generator. Database command entry points must be available locally or provided by workspace npm scripts. No package is downloaded as a fallback.
 
 Connection checks require `@an5/adapters` and the relevant database driver in the project.
 Checks run in an isolated Node process with a 15-second limit; driver error messages and
@@ -105,7 +102,7 @@ not from npm.
 
 The server discovers the project from its working directory: it reads
 `an5Orm.config.js`, finds the `.an5` files, uses the installed `@an5/orm` for
-generate/push/pull/migrate/seed, and connects with `DATABASE_URL` from the
+generate/push/pull/migrate/seed/cleanup, and connects with `DATABASE_URL` from the
 environment or the project `.env`.
 
 ### Tools
@@ -124,6 +121,9 @@ for confirmation.
 | `an5_query_database` | Run a `SELECT`; other statements are rejected |
 | `an5_describe_table` | Table columns from the schema, else from the database |
 | `an5_database_health` | Connectivity and latency check |
+| `an5_verify_query` | Validate a `SELECT` query against the live database |
+| `an5_preview_push` | Dry-run `db:push` (`--dry-run`) DDL output without modifying the database |
+| `an5_preview_cleanup` | Dry-run `db:cleanup` (`--preview`) plan for orphan views, foreign keys, and tables |
 
 These tools change the database or write files. They are not marked read-only,
 so VS Code shows a confirmation dialog, **and** they require an explicit
@@ -136,6 +136,7 @@ so VS Code shows a confirmation dialog, **and** they require an explicit
 | `an5_pull_schema` | Introspect the database into `.an5` files |
 | `an5_migrate` | `diff`, `generate`, `apply`, `rollback` (`steps` / `to`), `status` (with `preview`) |
 | `an5_seed` | Insert the ORM seed data |
+| `an5_cleanup` | Drop orphan views, blocking foreign keys, and tables not in schema (supports `preview: true`) |
 
 
 ## Installation

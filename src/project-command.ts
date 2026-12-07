@@ -68,7 +68,7 @@ export function projectCommand(
     if (fs.existsSync(entry)) return nodePlan(entry, args);
   }
   const action = script.startsWith('db:migrate:') ? script.slice('db:migrate:'.length) : undefined;
-  const entryName = action ? 'migrate' : ({ 'db:push': 'push', 'db:pull': 'pull', 'db:seed': 'seed' } as Record<string, string>)[script];
+  const entryName = action ? 'migrate' : ({ 'db:push': 'push', 'db:pull': 'pull', 'db:seed': 'seed', 'db:cleanup': 'cleanup' } as Record<string, string>)[script];
   if (entryName) {
     // Published @an5/orm ships compiled JavaScript; its CLI understands db:* commands.
     const cli = path.join(ws.ormDir, 'dist', 'cli.js');

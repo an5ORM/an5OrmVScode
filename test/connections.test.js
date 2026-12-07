@@ -202,6 +202,10 @@ test('published ORM packages fall back to compiled dist entry points (issue #3)'
     assert.deepEqual(projectCommand(ws, 'db:migrate:status', [], runtime, { platform: 'win32', env: {} }).args, [cli, 'db:migrate:status']);
     assert.deepEqual(projectCommand(ws, 'db:push', ['--dry-run'], runtime).args, [cli, 'db:push', '--dry-run']);
     assert.deepEqual(projectCommand(ws, 'db:seed', [], runtime).args, [cli, 'db:seed']);
+    assert.deepEqual(projectCommand(ws, 'db:cleanup', ['--preview'], runtime).args, [cli, 'db:cleanup', '--preview']);
+    fs.unlinkSync(cli);
+    fs.writeFileSync(path.join(ormDir, 'dist', 'cleanup.js'), '');
+    assert.deepEqual(projectCommand(ws, 'db:cleanup', ['--preview'], runtime).args, [path.join(ormDir, 'dist', 'cleanup.js'), '--preview']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

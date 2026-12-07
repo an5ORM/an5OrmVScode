@@ -158,3 +158,67 @@ test('MCP generation honors language/output and rejects symlink escapes', async 
     await assert.rejects(tool.handler({ language: 'python', confirm: false }), /confirm: true/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); }
 });
+
+test('cleanup MCP tools validate options and execute preview/cleanup against SQLite via @an5/orm', async () => {
+  const { createAn5Adapter } = require('@an5/adapters');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-cleanup-'));
+  const dbFile = path.join(dir, 'cleanup.sqlite');
+  const connectionString = `sqlite:${dbFile}`;
+  const ormDir = path.dirname(require.resolve('@an5/orm/package.json'));
+  fs.mkdirSync(path.join(dir, 'an5Schema'));
+  fs.writeFileSync(path.join(dir, 'an5Schema', 'models.an5'), 'model KeepUser {\n  id INTEGER @id\n  @@map("keep_users")\n}\n');
+  fs.writeFileSync(path.join(dir, 'an5Orm.config.js'), `module.exports = { schemaDir: 'an5Schema' };\n`);
+
+  const adapter = createAn5Adapter({ connectionString });
+  try {
+    await adapter.$connect();
+    await adapter.exec('CREATE TABLE keep_users (id INTEGER PRIMARY KEY)');
+    await adapter.exec('CREATE TABLE stale_orphan (id INTEGER PRIMARY KEY)');
+  } finally {
+    await adapter.$disconnect();
+  }
+
+  try {
+    const ws = { ...resolveWorkspace(dir), ormDir, connectionString };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+
+    await assert.rejects(tools.an5_preview_cleanup.handler({ extra: true }), /does not accept parameters/);
+    await assert.rejects(tools.an5_cleanup.handler({}), /confirm: true/);
+    await assert.rejects(tools.an5_cleanup.handler({ confirm: false }), /confirm: true/);
+    await assert.rejects(tools.an5_cleanup.handler({ confirm: true, extra: true }), /Unknown cleanup option/);
+    await assert.rejects(tools.an5_cleanup.handler({ confirm: true, preview: 'yes' }), /must be a boolean/);
+
+    const previewOutput = await tools.an5_preview_cleanup.handler({});
+    assert.match(previewOutput, /stale_orphan/);
+    assert.match(previewOutput, /Preview complete/);
+
+    const mutatingPreviewOutput = await tools.an5_cleanup.handler({ preview: true, confirm: true });
+    assert.match(mutatingPreviewOutput, /stale_orphan/);
+    assert.match(mutatingPreviewOutput, /Preview complete/);
+
+    const verifyStillExists = createAn5Adapter({ connectionString });
+    try {
+      await verifyStillExists.$connect();
+      const rowsBefore = await verifyStillExists.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'stale_orphan'");
+      assert.equal(rowsBefore.length, 1);
+    } finally {
+      await verifyStillExists.$disconnect();
+    }
+
+    const cleanupOutput = await tools.an5_cleanup.handler({ confirm: true });
+    assert.match(cleanupOutput, /Cleanup completed/);
+
+    const verifyAfter = createAn5Adapter({ connectionString });
+    try {
+      await verifyAfter.$connect();
+      const orphanAfter = await verifyAfter.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'stale_orphan'");
+      const keepAfter = await verifyAfter.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'keep_users'");
+      assert.equal(orphanAfter.length, 0);
+      assert.equal(keepAfter.length, 1);
+    } finally {
+      await verifyAfter.$disconnect();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
