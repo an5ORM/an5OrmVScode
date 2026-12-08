@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.10] - 2026-12-08
+
 ### Added
 - Added `allowDestructive?: boolean` to the `an5_migrate` MCP tool (valid only with `diff` and `generate` actions), forwarding `--allow-destructive` to `db:migrate:diff` / `db:migrate:generate` with strict option validation.
 
