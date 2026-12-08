@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- Added `allowDestructive?: boolean` to the `an5_migrate` MCP tool (valid only with `diff` and `generate` actions), forwarding `--allow-destructive` to `db:migrate:diff` / `db:migrate:generate` with strict option validation.
+
+### Added
 - Added `db:cleanup` (`--preview`) command support across `projectCommand` (`dist/cli.js`, `dist/cleanup.js`, `cleanup.ts`, and workspace npm scripts), VS Code commands (`AN5: Preview Database Cleanup` and `AN5: Clean Up Database Schema` with modal confirmation), Status Bar QuickPick, Project Actions sidebar, and Workspace Tooling webview.
 - Added MCP tools `an5_preview_cleanup` (read-only dry-run via `db:cleanup --preview`) and `an5_cleanup` (destructive cleanup requiring `confirm: true`, with optional `preview: true` and strict option validation).
 

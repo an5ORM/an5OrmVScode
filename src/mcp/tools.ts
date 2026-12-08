@@ -489,7 +489,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_migrate',
       description:
-        'Run a migration action: diff, generate, apply, rollback or status. apply and rollback change data, so they must be confirmed explicitly.',
+        'Run a migration action: diff, generate, apply, rollback or status. apply and rollback change data, so they must be confirmed explicitly. Pass allowDestructive: true with diff or generate to emit executable DROP SQL instead of comments.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -501,6 +501,11 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
           steps: { type: 'number', description: 'Number of migrations to roll back' },
           to: { type: 'string', description: 'Migration filename to roll back to (--to <migration-file>)' },
           preview: { type: 'boolean', description: 'Preview SQL without executing it', default: false },
+          allowDestructive: {
+            type: 'boolean',
+            description: 'Emit executable DROP SQL instead of comments for diff or generate (--allow-destructive)',
+            default: false,
+          },
           confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
         },
         required: ['action', 'confirm'],
@@ -508,7 +513,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       annotations: {
         title: 'Run an AN5 migration action', destructiveHint: true, openWorldHint: true },
       async handler(args) {
-        const allowedOptions = ['action', 'steps', 'to', 'preview', 'confirm'];
+        const allowedOptions = ['action', 'steps', 'to', 'preview', 'allowDestructive', 'confirm'];
         if (Object.keys(args).some(key => !allowedOptions.includes(key))) throw new Error('Unknown migration option; use preview to inspect SQL');
         const action = String(args.action);
         const mutating = action === 'apply' || action === 'rollback';
@@ -525,10 +530,19 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         if (args.steps !== undefined && args.to !== undefined) {
           throw new Error('Pass either steps or to for rollback, not both.');
         }
+        if (args.allowDestructive !== undefined && typeof args.allowDestructive !== 'boolean') {
+          throw new Error('The allowDestructive option must be a boolean.');
+        }
+        if (args.allowDestructive === true && action !== 'diff' && action !== 'generate') {
+          throw new Error('The allowDestructive option is only supported for diff and generate migration actions.');
+        }
 
         const ws = resolve();
         const extra: string[] = [];
         if (mutating && args.preview === true) extra.push('--preview');
+        if ((action === 'diff' || action === 'generate') && args.allowDestructive === true) {
+          extra.push('--allow-destructive');
+        }
         if (action === 'rollback' && args.steps !== undefined) {
           if (typeof args.steps !== 'number' || !Number.isSafeInteger(args.steps) || args.steps < 1) {
             throw new Error('Rollback steps must be a positive integer.');

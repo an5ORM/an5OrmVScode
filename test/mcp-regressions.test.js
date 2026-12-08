@@ -102,7 +102,13 @@ test('installed ORM schema models preserve relation targets, unique fields and s
 
 test('migration script runs in workspace with a single argument delimiter and selected environment', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-command-'));
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { 'db:migrate:rollback': 'node inspect.js' } }));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+    scripts: {
+      'db:migrate:diff': 'node inspect.js',
+      'db:migrate:generate': 'node inspect.js',
+      'db:migrate:rollback': 'node inspect.js',
+    },
+  }));
   fs.writeFileSync(path.join(dir, 'inspect.js'), 'console.log("AN5_ARGS=" + JSON.stringify(process.argv.slice(2))); console.log("AN5_ROOT=" + process.cwd()); console.log("AN5_ENV=" + process.env.DATABASE_URL);');
   try {
     const ws = { ...resolveWorkspace(dir), ormDir: undefined, connectionString: 'sqlite:temporary.sqlite' };
@@ -112,6 +118,12 @@ test('migration script runs in workspace with a single argument delimiter and se
     await assert.rejects(tool.handler({ action: 'apply', to: '20260101_init.sql', confirm: true }), /only supported for the rollback/);
     await assert.rejects(tool.handler({ action: 'rollback', steps: 0, confirm: true }), /positive integer/);
     await assert.rejects(tool.handler({ action: 'rollback', to: '../20260101_init.sql', confirm: true }), /migration filename/);
+    await assert.rejects(tool.handler({ action: 'diff', allowDestructive: 'yes', confirm: true }), /must be a boolean/);
+    await assert.rejects(tool.handler({ action: 'apply', allowDestructive: true, confirm: true }), /only supported for diff and generate/);
+    const diffDestructive = await tool.handler({ action: 'diff', allowDestructive: true, confirm: true });
+    assert.match(diffDestructive, /AN5_ARGS=\["--allow-destructive"\]/);
+    const genDestructive = await tool.handler({ action: 'generate', allowDestructive: true, confirm: true });
+    assert.match(genDestructive, /AN5_ARGS=\["--allow-destructive"\]/);
     const result = await tool.handler({ action: 'rollback', steps: 2, preview: true, confirm: true });
     assert.match(result, /AN5_ARGS=\["--preview","2"\]/);
     const toResult = await tool.handler({ action: 'rollback', to: '20260101_init.sql', preview: true, confirm: true });
