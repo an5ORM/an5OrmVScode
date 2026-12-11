@@ -268,7 +268,7 @@ test('notifications get no response', async () => {
 test('tools/list returns every tool with a JSON Schema', async () => {
   const res = await handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, serverOptions);
   const list = res.result.tools;
-  assert.strictEqual(list.length, 18);
+  assert.strictEqual(list.length, 21);
   for (const tool of list) {
     assert.ok(tool.name.startsWith('an5_'), `Tool name should be prefixed: ${tool.name}`);
     assert.ok(tool.description && tool.description.length > 20, `${tool.name} needs a description`);
@@ -279,7 +279,7 @@ test('tools/list returns every tool with a JSON Schema', async () => {
 test('read-only tools are annotated so the client skips confirmation', async () => {
   const res = await handleRequest({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, serverOptions);
   const byName = Object.fromEntries(res.result.tools.map((t) => [t.name, t]));
-  for (const name of ['an5_list_models', 'an5_describe_model', 'an5_query_database', 'an5_analyze_schema', 'an5_generate_code', 'an5_preview_push', 'an5_preview_cleanup']) {
+  for (const name of ['an5_list_models', 'an5_describe_model', 'an5_query_database', 'an5_analyze_schema', 'an5_generate_code', 'an5_preview_push', 'an5_preview_cleanup', 'an5_list_snapshots', 'an5_preview_restore']) {
     assert.strictEqual(byName[name].annotations.readOnlyHint, true, `${name} should be read-only`);
   }
 });
@@ -287,7 +287,7 @@ test('read-only tools are annotated so the client skips confirmation', async () 
 test('mutating tools require confirmation and are not marked read-only', async () => {
   const res = await handleRequest({ jsonrpc: '2.0', id: 4, method: 'tools/list' }, serverOptions);
   const byName = Object.fromEntries(res.result.tools.map((t) => [t.name, t]));
-  for (const name of ['an5_push_schema', 'an5_pull_schema', 'an5_migrate', 'an5_seed', 'an5_cleanup', 'an5_generate_client']) {
+  for (const name of ['an5_push_schema', 'an5_pull_schema', 'an5_migrate', 'an5_seed', 'an5_cleanup', 'an5_snapshot', 'an5_generate_client']) {
     const tool = byName[name];
     assert.notStrictEqual(tool.annotations.readOnlyHint, true, `${name} must not claim read-only`);
     assert.ok(

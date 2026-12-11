@@ -203,9 +203,14 @@ test('published ORM packages fall back to compiled dist entry points (issue #3)'
     assert.deepEqual(projectCommand(ws, 'db:push', ['--dry-run'], runtime).args, [cli, 'db:push', '--dry-run']);
     assert.deepEqual(projectCommand(ws, 'db:seed', [], runtime).args, [cli, 'db:seed']);
     assert.deepEqual(projectCommand(ws, 'db:cleanup', ['--preview'], runtime).args, [cli, 'db:cleanup', '--preview']);
+    assert.deepEqual(projectCommand(ws, 'db:snapshot', ['list'], runtime).args, [cli, 'db:snapshot', 'list']);
+    assert.deepEqual(projectCommand(ws, 'db:restore', ['--preview'], runtime).args, [cli, 'db:restore', '--preview']);
     fs.unlinkSync(cli);
     fs.writeFileSync(path.join(ormDir, 'dist', 'cleanup.js'), '');
     assert.deepEqual(projectCommand(ws, 'db:cleanup', ['--preview'], runtime).args, [path.join(ormDir, 'dist', 'cleanup.js'), '--preview']);
+    fs.writeFileSync(path.join(ormDir, 'dist', 'snapshot.js'), '');
+    assert.deepEqual(projectCommand(ws, 'db:snapshot', ['create'], runtime).args, [path.join(ormDir, 'dist', 'snapshot.js'), 'create']);
+    assert.deepEqual(projectCommand(ws, 'db:restore', ['app.sqlite.bak', '--preview'], runtime).args, [path.join(ormDir, 'dist', 'snapshot.js'), 'restore', 'app.sqlite.bak', '--preview']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

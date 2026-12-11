@@ -88,6 +88,30 @@
         "icon": "$(trash)"
       },
       {
+        "command": "an5.snapshotList",
+        "title": "AN5: List SQLite Snapshots",
+        "category": "AN5 ORM",
+        "icon": "$(history)"
+      },
+      {
+        "command": "an5.snapshotCreate",
+        "title": "AN5: Create SQLite Snapshot",
+        "category": "AN5 ORM",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "an5.restorePreview",
+        "title": "AN5: Preview SQLite Snapshot Restore",
+        "category": "AN5 ORM",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "an5.restore",
+        "title": "AN5: Restore Latest SQLite Snapshot",
+        "category": "AN5 ORM",
+        "icon": "$(discard)"
+      },
+      {
         "command": "an5.openConfig",
         "title": "AN5: Open an5Orm Configuration File",
         "category": "AN5 ORM",

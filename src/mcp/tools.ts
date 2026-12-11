@@ -56,6 +56,22 @@ function assertConfirmed(toolName: string, args: Record<string, unknown>): void 
   );
 }
 
+/** Validates an optional boolean option without allowing type coercion. */
+function assertOptionalBoolean(optionName: string, value: unknown): void {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw new Error(`The ${optionName} option must be a boolean.`);
+  }
+}
+
+/** Validates a single-segment snapshot or migration filename without path traversal. */
+function validateBackupFileName(raw: unknown, label: string, kind: string): string {
+  const target = typeof raw === 'string' ? raw.trim() : '';
+  if (!target || target.startsWith('-') || target.includes('/') || target.includes('\\') || target.includes('..')) {
+    throw new Error(`${label} must be a ${kind} filename without path separators.`);
+  }
+  return target;
+}
+
 /**
  * Loads the project's `@an5/adapters` so database tools use the same runtime as
  * the rest of the project instead of a duplicate implementation.
@@ -339,6 +355,49 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     },
 
     {
+      name: 'an5_list_snapshots',
+      description:
+        'List saved SQLite database backups in .an5/snapshots/ (newest first) via db:snapshot list.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: { title: 'List AN5 SQLite snapshots', ...readOnly },
+      async handler(args) {
+        if (Object.keys(args).length > 0) {
+          throw new Error('an5_list_snapshots does not accept parameters.');
+        }
+        return runOrmScript(resolve(), 'db:snapshot', ['list']);
+      },
+    },
+
+    {
+      name: 'an5_preview_restore',
+      description:
+        'Preview restoring a saved SQLite snapshot from .an5/snapshots/ without overwriting the database (db:restore --preview). Defaults to the newest snapshot when file is omitted.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          file: {
+            type: 'string',
+            description: 'Optional snapshot filename inside .an5/snapshots/ (defaults to newest)',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: { title: 'Preview AN5 SQLite snapshot restore (dry-run)', ...readOnly },
+      async handler(args) {
+        const allowedOptions = ['file'];
+        if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
+          throw new Error('Unknown restore preview option; supported option is file.');
+        }
+        const extra: string[] = [];
+        if (args.file !== undefined) {
+          extra.push(validateBackupFileName(args.file, 'Snapshot file', 'snapshot'));
+        }
+        extra.push('--preview');
+        return runOrmScript(resolve(), 'db:restore', extra);
+      },
+    },
+
+    {
       name: 'an5_describe_table',
       description:
         'Describe a table: prefer the .an5 model when one exists, otherwise read the live column metadata from the database.',
@@ -455,15 +514,27 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       inputSchema: {
         type: 'object',
         properties: {
+          noSnapshot: {
+            type: 'boolean',
+            description: 'Skip saving an automatic pre-mutation SQLite snapshot (--no-snapshot)',
+            default: false,
+          },
           confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
         },
         required: ['confirm'],
+        additionalProperties: false,
       },
       annotations: {
         title: 'Push AN5 schema to the database', destructiveHint: true, openWorldHint: true },
       async handler(args) {
+        const allowedOptions = ['noSnapshot', 'confirm'];
+        if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
+          throw new Error('Unknown push option; supported options are noSnapshot and confirm.');
+        }
         assertConfirmed('an5_push_schema', args);
-        return runOrmScript(resolve(), 'db:push');
+        assertOptionalBoolean('noSnapshot', args.noSnapshot);
+        const extra = args.noSnapshot === true ? ['--no-snapshot'] : [];
+        return runOrmScript(resolve(), 'db:push', extra);
       },
     },
 
@@ -506,6 +577,11 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
             description: 'Emit executable DROP SQL instead of comments for diff or generate (--allow-destructive)',
             default: false,
           },
+          noSnapshot: {
+            type: 'boolean',
+            description: 'Skip saving an automatic pre-mutation SQLite snapshot for apply or rollback (--no-snapshot)',
+            default: false,
+          },
           confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
         },
         required: ['action', 'confirm'],
@@ -513,7 +589,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       annotations: {
         title: 'Run an AN5 migration action', destructiveHint: true, openWorldHint: true },
       async handler(args) {
-        const allowedOptions = ['action', 'steps', 'to', 'preview', 'allowDestructive', 'confirm'];
+        const allowedOptions = ['action', 'steps', 'to', 'preview', 'allowDestructive', 'noSnapshot', 'confirm'];
         if (Object.keys(args).some(key => !allowedOptions.includes(key))) throw new Error('Unknown migration option; use preview to inspect SQL');
         const action = String(args.action);
         const mutating = action === 'apply' || action === 'rollback';
@@ -530,16 +606,19 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         if (args.steps !== undefined && args.to !== undefined) {
           throw new Error('Pass either steps or to for rollback, not both.');
         }
-        if (args.allowDestructive !== undefined && typeof args.allowDestructive !== 'boolean') {
-          throw new Error('The allowDestructive option must be a boolean.');
-        }
+        assertOptionalBoolean('allowDestructive', args.allowDestructive);
+        assertOptionalBoolean('noSnapshot', args.noSnapshot);
         if (args.allowDestructive === true && action !== 'diff' && action !== 'generate') {
           throw new Error('The allowDestructive option is only supported for diff and generate migration actions.');
+        }
+        if (args.noSnapshot === true && !mutating) {
+          throw new Error('The noSnapshot option is only supported for apply and rollback migration actions.');
         }
 
         const ws = resolve();
         const extra: string[] = [];
         if (mutating && args.preview === true) extra.push('--preview');
+        if (mutating && args.noSnapshot === true) extra.push('--no-snapshot');
         if ((action === 'diff' || action === 'generate') && args.allowDestructive === true) {
           extra.push('--allow-destructive');
         }
@@ -550,11 +629,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
           extra.push(String(args.steps));
         }
         if (action === 'rollback' && args.to !== undefined) {
-          const target = typeof args.to === 'string' ? args.to.trim() : '';
-          if (!target || target.startsWith('-') || target.includes('/') || target.includes('\\') || target.includes('..')) {
-            throw new Error('Rollback target must be a migration filename without path separators.');
-          }
-          extra.push('--to', target);
+          extra.push('--to', validateBackupFileName(args.to, 'Rollback target', 'migration'));
         }
         return runOrmScript(ws, `db:migrate:${action}`, extra);
       },
@@ -581,11 +656,16 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_cleanup',
       description:
-        'Drop orphan views, blocking foreign keys, and tables not represented in the .an5 schema (db:cleanup). Supports preview: true for a dry-run plan; dropping objects requires explicit confirmation (confirm: true).',
+        'Drop orphan views, blocking foreign keys, and tables not represented in the .an5 schema (db:cleanup). Supports preview: true for a dry-run plan and noSnapshot: true to skip automatic SQLite backups; dropping objects requires explicit confirmation (confirm: true).',
       inputSchema: {
         type: 'object',
         properties: {
           preview: { type: 'boolean', description: 'Preview cleanup plan without dropping anything (--preview)', default: false },
+          noSnapshot: {
+            type: 'boolean',
+            description: 'Skip saving an automatic pre-mutation SQLite snapshot (--no-snapshot)',
+            default: false,
+          },
           confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
         },
         required: ['confirm'],
@@ -594,16 +674,78 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       annotations: {
         title: 'Clean up orphan AN5 database objects', destructiveHint: true, openWorldHint: true },
       async handler(args) {
-        const allowedOptions = ['preview', 'confirm'];
+        const allowedOptions = ['preview', 'noSnapshot', 'confirm'];
         if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
-          throw new Error('Unknown cleanup option; supported options are preview and confirm.');
+          throw new Error('Unknown cleanup option; supported options are preview, noSnapshot, and confirm.');
         }
         assertConfirmed('an5_cleanup', args);
-        if (args.preview !== undefined && typeof args.preview !== 'boolean') {
-          throw new Error('Cleanup preview option must be a boolean.');
-        }
-        const extra = args.preview === true ? ['--preview'] : [];
+        assertOptionalBoolean('preview', args.preview);
+        assertOptionalBoolean('noSnapshot', args.noSnapshot);
+        const extra: string[] = [];
+        if (args.preview === true) extra.push('--preview');
+        if (args.noSnapshot === true) extra.push('--no-snapshot');
         return runOrmScript(resolve(), 'db:cleanup', extra);
+      },
+    },
+
+    {
+      name: 'an5_snapshot',
+      description:
+        'Manage file-backed SQLite snapshots in .an5/snapshots/: create a manual snapshot (action: "create") or restore a saved snapshot (action: "restore", with optional file, preview: true, or noSnapshot: true). Requires confirm: true.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            description: 'Snapshot operation to execute',
+            enum: ['create', 'restore'],
+          },
+          file: {
+            type: 'string',
+            description: 'Optional snapshot filename inside .an5/snapshots/ for restore (defaults to newest)',
+          },
+          preview: {
+            type: 'boolean',
+            description: 'Preview restore plan without overwriting the SQLite database (--preview)',
+            default: false,
+          },
+          noSnapshot: {
+            type: 'boolean',
+            description: 'Skip saving a pre-restore safety snapshot before overwriting (--no-snapshot)',
+            default: false,
+          },
+          confirm: { type: 'boolean', description: CONFIRM_HELP, default: false },
+        },
+        required: ['action', 'confirm'],
+        additionalProperties: false,
+      },
+      annotations: {
+        title: 'Create or restore an AN5 SQLite snapshot', destructiveHint: true, openWorldHint: false },
+      async handler(args) {
+        const allowedOptions = ['action', 'file', 'preview', 'noSnapshot', 'confirm'];
+        if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
+          throw new Error('Unknown snapshot option; supported options are action, file, preview, noSnapshot, and confirm.');
+        }
+        assertConfirmed('an5_snapshot', args);
+        const action = typeof args.action === 'string' ? args.action : '';
+        if (action !== 'create' && action !== 'restore') {
+          throw new Error('Snapshot action must be "create" or "restore".');
+        }
+        assertOptionalBoolean('preview', args.preview);
+        assertOptionalBoolean('noSnapshot', args.noSnapshot);
+        if (action === 'create') {
+          if (args.file !== undefined || args.preview !== undefined || args.noSnapshot !== undefined) {
+            throw new Error('The file, preview, and noSnapshot options are only supported for snapshot restore.');
+          }
+          return runOrmScript(resolve(), 'db:snapshot', ['create']);
+        }
+        const extra: string[] = [];
+        if (args.file !== undefined) {
+          extra.push(validateBackupFileName(args.file, 'Snapshot file', 'snapshot'));
+        }
+        if (args.preview === true) extra.push('--preview');
+        if (args.noSnapshot === true) extra.push('--no-snapshot');
+        return runOrmScript(resolve(), 'db:restore', extra);
       },
     },
   ];

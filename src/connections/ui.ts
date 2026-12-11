@@ -36,7 +36,9 @@ export class ConnectionUi implements vscode.TreeDataProvider<Entry>, vscode.Disp
       ['Workspace Tooling', 'an5.connections.manage', 'settings-gear'], ['Open ORM configuration', 'an5.openConfig', 'settings-gear'],
       ['Generate client', 'an5.generate', 'gear'], ['Push schema', 'an5.push', 'cloud-upload'],
       ['Pull schema', 'an5.pull', 'cloud-download'], ['Preview cleanup', 'an5.cleanupPreview', 'eye'],
-      ['Clean up schema', 'an5.cleanup', 'trash'], ['Configure MCP', 'an5.mcp.install', 'robot'],
+      ['Clean up schema', 'an5.cleanup', 'trash'], ['List snapshots', 'an5.snapshotList', 'history'],
+      ['Create snapshot', 'an5.snapshotCreate', 'archive'], ['Preview restore', 'an5.restorePreview', 'eye'],
+      ['Restore snapshot', 'an5.restore', 'discard'], ['Configure MCP', 'an5.mcp.install', 'robot'],
       ['Sync agent skills', 'an5.agentSkills.sync', 'book'],
       ['MCP servers', 'workbench.mcp.listServer', 'list-unordered'],
     ].map(([label, command, icon]) => { const item = new vscode.TreeItem(label); item.iconPath = new vscode.ThemeIcon(icon); item.command = { command, title: label }; return item; });
@@ -415,7 +417,7 @@ export class ConnectionUi implements vscode.TreeDataProvider<Entry>, vscode.Disp
           break;
         }
         case 'action': {
-          const allowed: Record<string, string> = { skills: 'an5.agentSkills.sync', skillsAll: 'an5.agentSkills.syncAllIdes', config: 'an5.openConfig', generate: 'an5.generate', push: 'an5.push', pull: 'an5.pull', cleanupPreview: 'an5.cleanupPreview', cleanup: 'an5.cleanup', mcp: 'an5.mcp.install', servers: 'workbench.mcp.listServer' };
+          const allowed: Record<string, string> = { skills: 'an5.agentSkills.sync', skillsAll: 'an5.agentSkills.syncAllIdes', config: 'an5.openConfig', generate: 'an5.generate', push: 'an5.push', pull: 'an5.pull', cleanupPreview: 'an5.cleanupPreview', cleanup: 'an5.cleanup', snapshotList: 'an5.snapshotList', snapshotCreate: 'an5.snapshotCreate', restorePreview: 'an5.restorePreview', restore: 'an5.restore', mcp: 'an5.mcp.install', servers: 'workbench.mcp.listServer' };
           if (m.action === 'schema') {
             this.requireTrust();
             const ws = resolveWorkspace(folder.uri.fsPath);

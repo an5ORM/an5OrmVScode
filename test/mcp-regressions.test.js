@@ -272,3 +272,144 @@ test('cleanup MCP tools execute preview/cleanup against SQLite via @an5/orm', { 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('snapshot MCP tools and noSnapshot options validate inputs and forward flags', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-snapshot-cmd-'));
+  const scriptBody = (label) =>
+    `console.log("${label}_ARGS=" + JSON.stringify(process.argv.slice(2))); console.log("${label}_ENV=" + process.env.DATABASE_URL);`;
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+    scripts: {
+      'db:snapshot': 'node snapshot-inspect.js',
+      'db:restore': 'node restore-inspect.js',
+      'db:push': 'node push-inspect.js',
+      'db:migrate:apply': 'node migrate-inspect.js',
+      'db:cleanup': 'node cleanup-inspect.js',
+    },
+  }));
+  fs.writeFileSync(path.join(dir, 'snapshot-inspect.js'), scriptBody('SNAP'));
+  fs.writeFileSync(path.join(dir, 'restore-inspect.js'), scriptBody('RESTORE'));
+  fs.writeFileSync(path.join(dir, 'push-inspect.js'), scriptBody('PUSH'));
+  fs.writeFileSync(path.join(dir, 'migrate-inspect.js'), scriptBody('MIGRATE'));
+  fs.writeFileSync(path.join(dir, 'cleanup-inspect.js'), scriptBody('CLEANUP'));
+
+  try {
+    const ws = { ...resolveWorkspace(dir), ormDir: undefined, connectionString: 'sqlite:snap-test.sqlite' };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+
+    await assert.rejects(tools.an5_list_snapshots.handler({ extra: true }), /does not accept parameters/);
+    await assert.rejects(tools.an5_preview_restore.handler({ extra: true }), /Unknown restore preview option/);
+    await assert.rejects(tools.an5_preview_restore.handler({ file: '../escape.bak' }), /filename without path separators/);
+    await assert.rejects(tools.an5_preview_restore.handler({ file: '--flag' }), /filename without path separators/);
+
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create' }), /confirm: true/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create', confirm: false }), /confirm: true/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'list', confirm: true }), /must be "create" or "restore"/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create', file: 'a.bak', confirm: true }), /only supported for snapshot restore/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create', preview: true, confirm: true }), /only supported for snapshot restore/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'restore', noSnapshot: 'yes', confirm: true }), /must be a boolean/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'restore', file: 'sub/a.bak', confirm: true }), /filename without path separators/);
+
+    await assert.rejects(tools.an5_push_schema.handler({ noSnapshot: 'yes', confirm: true }), /must be a boolean/);
+    await assert.rejects(tools.an5_migrate.handler({ action: 'diff', noSnapshot: true, confirm: true }), /only supported for apply and rollback/);
+    await assert.rejects(tools.an5_cleanup.handler({ noSnapshot: 'yes', confirm: true }), /must be a boolean/);
+
+    const listOut = await tools.an5_list_snapshots.handler({});
+    assert.match(listOut, /SNAP_ARGS=\["list"\]/);
+    assert.ok(listOut.includes('SNAP_ENV=sqlite:snap-test.sqlite'));
+
+    const previewOut = await tools.an5_preview_restore.handler({ file: 'app.sqlite.2026.bak' });
+    assert.match(previewOut, /RESTORE_ARGS=\["app\.sqlite\.2026\.bak","--preview"\]/);
+
+    const createOut = await tools.an5_snapshot.handler({ action: 'create', confirm: true });
+    assert.match(createOut, /SNAP_ARGS=\["create"\]/);
+
+    const restoreOut = await tools.an5_snapshot.handler({
+      action: 'restore',
+      file: 'app.sqlite.2026.bak',
+      preview: true,
+      noSnapshot: true,
+      confirm: true,
+    });
+    assert.match(restoreOut, /RESTORE_ARGS=\["app\.sqlite\.2026\.bak","--preview","--no-snapshot"\]/);
+
+    const pushOut = await tools.an5_push_schema.handler({ noSnapshot: true, confirm: true });
+    assert.match(pushOut, /PUSH_ARGS=\["--no-snapshot"\]/);
+
+    const migrateOut = await tools.an5_migrate.handler({ action: 'apply', noSnapshot: true, confirm: true });
+    assert.match(migrateOut, /MIGRATE_ARGS=\["--no-snapshot"\]/);
+
+    const cleanupOut = await tools.an5_cleanup.handler({ noSnapshot: true, confirm: true });
+    assert.match(cleanupOut, /CLEANUP_ARGS=\["--no-snapshot"\]/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const hasOrmSnapshot =
+  fs.existsSync(path.join(installedOrmDir, 'dist', 'snapshot.js')) ||
+  fs.existsSync(path.join(installedOrmDir, 'snapshot.ts'));
+
+test('snapshot MCP tools create, list, preview, and restore SQLite backups via @an5/orm', { skip: !hasOrmSnapshot && 'installed @an5/orm lacks db:snapshot' }, async () => {
+  const { createAn5Adapter } = require('@an5/adapters');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-snapshot-e2e-'));
+  const dbFile = path.join(dir, 'app.sqlite');
+  const connectionString = `sqlite:${dbFile}`;
+  fs.writeFileSync(path.join(dir, 'an5Orm.config.js'), `module.exports = { schemaDir: 'an5Schema' };\n`);
+
+  const adapter = createAn5Adapter({ connectionString });
+  try {
+    await adapter.$connect();
+    await adapter.exec('CREATE TABLE widgets (id INTEGER PRIMARY KEY, label TEXT)');
+    await adapter.exec("INSERT INTO widgets (id, label) VALUES (1, 'initial')");
+  } finally {
+    await adapter.$disconnect();
+  }
+
+  try {
+    const ws = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+
+    const createOut = await tools.an5_snapshot.handler({ action: 'create', confirm: true });
+    assert.match(createOut, /Saved SQLite snapshot:/);
+
+    const listOut = await tools.an5_list_snapshots.handler({});
+    assert.match(listOut, /app\.sqlite\..*\.bak/);
+    const snapMatch = listOut.match(/(app\.sqlite\.[^\s)]+\.bak)/);
+    assert.ok(snapMatch, `Expected snapshot filename in output: ${listOut}`);
+    const snapFile = snapMatch[1];
+
+    const mutate = createAn5Adapter({ connectionString });
+    try {
+      await mutate.$connect();
+      await mutate.exec("UPDATE widgets SET label = 'mutated' WHERE id = 1");
+    } finally {
+      await mutate.$disconnect();
+    }
+
+    const previewOut = await tools.an5_preview_restore.handler({ file: snapFile });
+    assert.match(previewOut, /Dry-run preview complete/);
+
+    const verifyStillMutated = createAn5Adapter({ connectionString });
+    try {
+      await verifyStillMutated.$connect();
+      const rows = await verifyStillMutated.exec('SELECT label FROM widgets WHERE id = 1');
+      assert.equal(rows[0].label, 'mutated');
+    } finally {
+      await verifyStillMutated.$disconnect();
+    }
+
+    const restoreOut = await tools.an5_snapshot.handler({ action: 'restore', file: snapFile, confirm: true });
+    assert.match(restoreOut, /Restored SQLite database/);
+
+    const verifyRestored = createAn5Adapter({ connectionString });
+    try {
+      await verifyRestored.$connect();
+      const rows = await verifyRestored.exec('SELECT label FROM widgets WHERE id = 1');
+      assert.equal(rows[0].label, 'initial');
+    } finally {
+      await verifyRestored.$disconnect();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -64,7 +64,7 @@ copies `connectionString: process.env.DATABASE_URL,` for use inside `module.expo
 The extension never rewrites an existing JavaScript config automatically.
 
 The **Schema Explorer** shows declarations without automatically connecting to a database.
-**Project Actions** provides Generate, Push, Pull, Cleanup Preview, Cleanup and MCP configuration shortcuts. Push, Pull and Cleanup require confirmation. Workspace scripts run from the workspace root; generation can also use the installed ORM's compiled generator. Database command entry points must be available locally or provided by workspace npm scripts. No package is downloaded as a fallback.
+**Project Actions** provides Generate, Push, Pull, Cleanup Preview, Cleanup, Snapshot/Restore (List, Create, Preview Restore, Restore) and MCP configuration shortcuts. Push, Pull, Cleanup and Restore require confirmation. Workspace scripts run from the workspace root; generation can also use the installed ORM's compiled generator. Database command entry points must be available locally or provided by workspace npm scripts. No package is downloaded as a fallback.
 
 Connection checks require `@an5/adapters` and the relevant database driver in the project.
 Checks run in an isolated Node process with a 15-second limit; driver error messages and
@@ -102,7 +102,7 @@ not from npm.
 
 The server discovers the project from its working directory: it reads
 `an5Orm.config.js`, finds the `.an5` files, uses the installed `@an5/orm` for
-generate/push/pull/migrate/seed/cleanup, and connects with `DATABASE_URL` from the
+generate/push/pull/migrate/seed/cleanup/snapshot/restore, and connects with `DATABASE_URL` from the
 environment or the project `.env`.
 
 ### Tools
@@ -124,6 +124,8 @@ for confirmation.
 | `an5_verify_query` | Validate a `SELECT` query against the live database |
 | `an5_preview_push` | Dry-run `db:push` (`--dry-run`) DDL output without modifying the database |
 | `an5_preview_cleanup` | Dry-run `db:cleanup` (`--preview`) plan for orphan views, foreign keys, and tables |
+| `an5_list_snapshots` | List saved `.an5/snapshots/*.bak` SQLite backups (newest first) |
+| `an5_preview_restore` | Dry-run `db:restore --preview` for a saved SQLite snapshot (defaults to newest) |
 
 These tools change the database or write files. They are not marked read-only,
 so VS Code shows a confirmation dialog, **and** they require an explicit
@@ -132,11 +134,12 @@ so VS Code shows a confirmation dialog, **and** they require an explicit
 | Tool | What it does |
 |------|--------------|
 | `an5_generate_client` | Generate client code for TypeScript/Python/.NET/Go/Rust/Java/Kotlin/Swift |
-| `an5_push_schema` | Create tables and missing columns from the schema |
+| `an5_push_schema` | Create tables and missing columns from the schema (supports `noSnapshot: true`) |
 | `an5_pull_schema` | Introspect the database into `.an5` files |
-| `an5_migrate` | `diff`, `generate`, `apply`, `rollback` (`steps` / `to`), `status` (with `preview`) |
+| `an5_migrate` | `diff`, `generate`, `apply`, `rollback` (`steps` / `to`), `status` (with `preview`, `allowDestructive`, `noSnapshot`) |
 | `an5_seed` | Insert the ORM seed data |
-| `an5_cleanup` | Drop orphan views, blocking foreign keys, and tables not in schema (supports `preview: true`) |
+| `an5_cleanup` | Drop orphan views, blocking foreign keys, and tables not in schema (supports `preview: true`, `noSnapshot: true`) |
+| `an5_snapshot` | Create (`action: "create"`) or restore (`action: "restore"`, with `file`, `preview`, `noSnapshot`) SQLite snapshots |
 
 
 ## Installation

@@ -68,13 +68,18 @@ export function projectCommand(
     if (fs.existsSync(entry)) return nodePlan(entry, args);
   }
   const action = script.startsWith('db:migrate:') ? script.slice('db:migrate:'.length) : undefined;
-  const entryName = action ? 'migrate' : ({ 'db:push': 'push', 'db:pull': 'pull', 'db:seed': 'seed', 'db:cleanup': 'cleanup' } as Record<string, string>)[script];
+  const entryName = action
+    ? 'migrate'
+    : script === 'db:snapshot' || script === 'db:restore'
+      ? 'snapshot'
+      : ({ 'db:push': 'push', 'db:pull': 'pull', 'db:seed': 'seed', 'db:cleanup': 'cleanup' } as Record<string, string>)[script];
+  const entryPrefixArgs = action ? [action] : script === 'db:restore' ? ['restore'] : [];
   if (entryName) {
     // Published @an5/orm ships compiled JavaScript; its CLI understands db:* commands.
     const cli = path.join(ws.ormDir, 'dist', 'cli.js');
     if (isFile(cli)) return nodePlan(cli, [script, ...args]);
     const compiled = path.join(ws.ormDir, 'dist', `${entryName}.js`);
-    if (isFile(compiled)) return nodePlan(compiled, [...(action ? [action] : []), ...args]);
+    if (isFile(compiled)) return nodePlan(compiled, [...entryPrefixArgs, ...args]);
     // Source checkouts of the ORM keep TypeScript entry points.
     const entry = path.join(ws.ormDir, `${entryName}.ts`);
     if (fs.existsSync(entry)) {
@@ -82,7 +87,7 @@ export function projectCommand(
       for (const root of [ws.root, ws.ormDir]) {
         try { tsx = createRequire(path.join(root, 'package.json')).resolve('tsx/cli'); break; } catch { /* try ORM checkout */ }
       }
-      if (tsx) return nodePlan(tsx, [entry, ...(action ? [action] : []), ...args]);
+      if (tsx) return nodePlan(tsx, [entry, ...entryPrefixArgs, ...args]);
     }
   }
   throw new Error(`This ORM installation does not provide a runnable "${script}" entry point. Add the command as a workspace npm script; no files or database changes were made.`);
