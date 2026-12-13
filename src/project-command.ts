@@ -51,23 +51,31 @@ export function projectCommand(
   const env = { ...(ws.connectionString ? { DATABASE_URL: ws.connectionString } : {}) };
   const nodePlan = (entry: string, entryArgs: string[]): ProjectCommand =>
     ({ command: runtime.command, args: [entry, ...entryArgs], env: { ...runtime.env, ...env }, cwd: ws.root });
-
-  if (typeof scripts[script] === 'string') {
-    const npmArgs = ['run', script, ...(args.length ? ['--', ...args] : [])];
+  const npmPlan = (scriptName: string, scriptArgs: string[]): ProjectCommand => {
+    const npmArgs = ['run', scriptName, ...(scriptArgs.length ? ['--', ...scriptArgs] : [])];
     if (platform !== 'win32') return { command: 'npm', args: npmArgs, env, cwd: ws.root };
     const npmCli = findNpmCli(runtime, hostEnv);
     if (npmCli) return nodePlan(npmCli, npmArgs);
     const unsafe = npmArgs.find(arg => !SHELL_SAFE.test(arg));
     if (unsafe !== undefined) throw new Error(`Cannot pass "${unsafe}" to npm.cmd safely. Set an5.nodePath to a Node installation that includes npm.`);
     return { command: 'npm.cmd', args: npmArgs, env, cwd: ws.root, shell: true };
+  };
+
+  if (typeof scripts[script] === 'string') {
+    return npmPlan(script, args);
   }
 
-  if (!ws.ormDir) throw new Error(`Install @an5/orm or add a "${script}" npm script in this workspace.`);
+  const action = script.startsWith('db:migrate:') ? script.slice('db:migrate:'.length) : undefined;
+  if (!ws.ormDir) {
+    if (action && typeof scripts['db:migrate'] === 'string') {
+      return npmPlan('db:migrate', [action, ...args]);
+    }
+    throw new Error(`Install @an5/orm or add a "${script}" npm script in this workspace.`);
+  }
   if (script === 'generate') {
     const entry = path.join(ws.ormDir, 'dist', 'generator', 'src', 'index.js');
     if (fs.existsSync(entry)) return nodePlan(entry, args);
   }
-  const action = script.startsWith('db:migrate:') ? script.slice('db:migrate:'.length) : undefined;
   const entryName = action
     ? 'migrate'
     : script === 'db:snapshot' || script === 'db:restore'

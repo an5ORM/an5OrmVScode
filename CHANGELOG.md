@@ -6,6 +6,11 @@
 - Added `db:snapshot` (`list`, `create`) and `db:restore` (`--preview` and confirmed restore) support across `projectCommand` (`dist/cli.js`, `dist/snapshot.js`, `snapshot.ts`, and workspace npm scripts), VS Code commands (`AN5: List SQLite Snapshots`, `AN5: Create SQLite Snapshot`, `AN5: Preview SQLite Snapshot Restore`, and `AN5: Restore Latest SQLite Snapshot` with modal confirmation), Status Bar QuickPick, Project Actions sidebar, and Workspace Tooling webview.
 - Added MCP tools `an5_list_snapshots` (read-only `db:snapshot list`), `an5_preview_restore` (read-only `db:restore --preview` with optional path-safe `file`), and `an5_snapshot` (`action: "create" | "restore"` requiring `confirm: true`, with optional `file`, `preview`, and `noSnapshot`).
 - Added optional `noSnapshot?: boolean` (`--no-snapshot`) support to `an5_push_schema`, `an5_migrate` (`apply` and `rollback`), and `an5_cleanup` MCP tools.
+- Added `db:push --dry-run` (`AN5: Preview Schema Push`), `db:migrate` (`status`, `diff`, `generate`, `apply --preview`, `apply`, `rollback --preview`, `rollback`), and `db:seed` (`AN5: Seed Database`) across Command Palette commands, the Status Bar QuickPick menu, the Project Actions sidebar, and the Workspace Tooling webview, backed by a unified `ORM_ACTIONS` registry (`src/orm-actions.ts`) and unit tests (`test/orm-actions.test.js`).
+- Added automatic fallback to `scripts['db:migrate']` in `projectCommand` when `db:migrate:<subcommand>` is invoked without a local ORM directory.
+
+### Fixed
+- Fixed the generated `an5Orm.config.js` template typo (`^igrations` -> `^migrations`) in `AN5: Open Config` (`defaultOrmConfigContent()`).
 
 ## [1.3.10] - 2026-12-08
 

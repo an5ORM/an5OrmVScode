@@ -64,6 +64,12 @@
         "icon": "$(gear)"
       },
       {
+        "command": "an5.pushPreview",
+        "title": "AN5: Preview Database Schema Push",
+        "category": "AN5 ORM",
+        "icon": "$(eye)"
+      },
+      {
         "command": "an5.push",
         "title": "AN5: Push Database Schema",
         "category": "AN5 ORM",
@@ -74,6 +80,54 @@
         "title": "AN5: Pull Database Schema",
         "category": "AN5 ORM",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "an5.migrateStatus",
+        "title": "AN5: Check Migration Status",
+        "category": "AN5 ORM",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "an5.migrateDiff",
+        "title": "AN5: Diff Schema vs Database",
+        "category": "AN5 ORM",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "an5.migrateGenerate",
+        "title": "AN5: Generate Migration",
+        "category": "AN5 ORM",
+        "icon": "$(file-add)"
+      },
+      {
+        "command": "an5.migrateApplyPreview",
+        "title": "AN5: Preview Pending Migrations",
+        "category": "AN5 ORM",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "an5.migrateApply",
+        "title": "AN5: Apply Pending Migrations",
+        "category": "AN5 ORM",
+        "icon": "$(play)"
+      },
+      {
+        "command": "an5.migrateRollbackPreview",
+        "title": "AN5: Preview Migration Rollback",
+        "category": "AN5 ORM",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "an5.migrateRollback",
+        "title": "AN5: Roll Back Latest Migration",
+        "category": "AN5 ORM",
+        "icon": "$(debug-step-back)"
+      },
+      {
+        "command": "an5.seed",
+        "title": "AN5: Seed Database",
+        "category": "AN5 ORM",
+        "icon": "$(database)"
       },
       {
         "command": "an5.cleanupPreview",
@@ -288,7 +342,7 @@
     "watch": "tsc -watch -p ./",
     "generate:icons": "node scripts/generate-icons.js",
     "check:icons": "node scripts/check-icons.js",
-    "test": "node test/smoke.test.js && node test/snippets.test.js && node test/grammar.test.js && node test/mcp.test.js && node --test test/mcp-regressions.test.js && node --test test/connections.test.js && node --test test/webview-browser.test.js && node --test test/agent-skills.test.js && node --test test/code-generation.test.js && node --test test/project-writer.test.js && node --test test/google-oauth.test.js test/project-settings.test.js",
+    "test": "node test/smoke.test.js && node test/snippets.test.js && node test/grammar.test.js && node test/mcp.test.js && node --test test/mcp-regressions.test.js && node --test test/orm-actions.test.js && node --test test/connections.test.js && node --test test/webview-browser.test.js && node --test test/agent-skills.test.js && node --test test/code-generation.test.js && node --test test/project-writer.test.js && node --test test/google-oauth.test.js test/project-settings.test.js",
     "package": "npx @vscode/vsce package --no-dependencies",
     "publish:marketplace": "npx @vscode/vsce publish --no-dependencies",
     "publish:openvsx": "npx ovsx publish",

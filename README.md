@@ -64,7 +64,7 @@ copies `connectionString: process.env.DATABASE_URL,` for use inside `module.expo
 The extension never rewrites an existing JavaScript config automatically.
 
 The **Schema Explorer** shows declarations without automatically connecting to a database.
-**Project Actions** provides Generate, Push, Pull, Cleanup Preview, Cleanup, Snapshot/Restore (List, Create, Preview Restore, Restore) and MCP configuration shortcuts. Push, Pull, Cleanup and Restore require confirmation. Workspace scripts run from the workspace root; generation can also use the installed ORM's compiled generator. Database command entry points must be available locally or provided by workspace npm scripts. No package is downloaded as a fallback.
+**Project Actions** provides Generate, Push Preview (`db:push --dry-run`), Push, Pull, Migrate (`status`, `diff`, `generate`, `apply --preview`, `apply`, `rollback --preview`, `rollback`), Seed, Cleanup Preview, Cleanup, Snapshot/Restore (List, Create, Preview Restore, Restore) and MCP configuration shortcuts. Push, Pull, Migrate Apply/Rollback, Seed, Cleanup and Restore require confirmation. Workspace scripts run from the workspace root; generation can also use the installed ORM's compiled generator. Database command entry points must be available locally or provided by workspace npm scripts. No package is downloaded as a fallback.
 
 Connection checks require `@an5/adapters` and the relevant database driver in the project.
 Checks run in an isolated Node process with a 15-second limit; driver error messages and

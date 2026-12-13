@@ -4,6 +4,7 @@ import { resolveWorkspace } from './mcp/workspace';
 import { SchemaView } from './schema-view';
 import { nodeRuntime } from './node-runtime';
 import { ConnectionUi } from './connections/ui';
+import { defaultOrmConfigContent, ORM_ACTIONS, OrmActionSpec } from './orm-actions';
 import * as vscode from 'vscode';
 import {
   MCP_SERVER_KEY,
@@ -205,15 +206,11 @@ export function activate(context: vscode.ExtensionContext) {
   const menuCommand = vscode.commands.registerCommand('an5.showMenu', async () => {
     const items = [
       { label: '$(settings-gear) Workspace Tooling', description: 'Project settings, database connections and workspace tools', command: 'an5.connections.manage' },
-      { label: '$(gear) Generate Client Code', description: 'Run npm run generate / an5 generate', command: 'an5.generate' },
-      { label: '$(cloud-upload) Push Database Schema', description: 'Run npm run db:push / an5 push', command: 'an5.push' },
-      { label: '$(cloud-download) Pull Database Schema', description: 'Run npm run db:pull / an5 pull', command: 'an5.pull' },
-      { label: '$(eye) Preview Database Cleanup', description: 'Run npm run db:cleanup -- --preview (dry-run)', command: 'an5.cleanupPreview' },
-      { label: '$(trash) Clean Up Database Schema', description: 'Drop extra tables and views not in schema', command: 'an5.cleanup' },
-      { label: '$(history) List SQLite Snapshots', description: 'Run npm run db:snapshot -- list', command: 'an5.snapshotList' },
-      { label: '$(archive) Create SQLite Snapshot', description: 'Save a manual SQLite backup in .an5/snapshots/', command: 'an5.snapshotCreate' },
-      { label: '$(eye) Preview SQLite Restore', description: 'Run npm run db:restore -- --preview (dry-run)', command: 'an5.restorePreview' },
-      { label: '$(discard) Restore SQLite Snapshot', description: 'Restore the latest saved SQLite backup', command: 'an5.restore' },
+      ...ORM_ACTIONS.map((action) => ({
+        label: action.menuLabel,
+        description: action.menuDescription,
+        command: action.command,
+      })),
       { label: '$(settings-gear) Open Config File', description: 'Open or create an5Orm.config.js', command: 'an5.openConfig' },
       { label: '$(robot) Install MCP Server', description: 'Write the MCP server into this workspace', command: 'an5.mcp.install' },
       { label: '$(json) Show MCP Server Configuration', description: 'Show the MCP server configuration to copy', command: 'an5.mcp.showConfig' },
@@ -240,38 +237,7 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
       const newConfigPath = vscode.Uri.joinPath(workspaceFolder.uri, 'an5Orm.config.js');
-      const defaultConfigContent = `/**
- * AN5 ORM Configuration
- */
-module.exports = {
-  connectionString: process.env.DATABASE_URL,
-  schemaDir: 'an5Schema',
-  outputs: {
-    typescript: {
-      outputDir: 'an5Client/typescript',
-      metadataFile: 'an5Client/typescript/an5Metadata.ts',
-    },
-    python: {
-      metadataFile: 'an5Client/python/an5_metadata.py',
-    },
-    dotnet: {
-      outputDir: 'an5Client/dotnet',
-    },
-    golang: { outputDir: 'an5Client/golang' },
-    rust: { outputDir: 'an5Client/rust' },
-    java: { outputDir: 'an5Client/java' },
-    kotlin: { outputDir: 'an5Client/kotlin' },
-    swift: { outputDir: 'an5Client/swift' },
-  },
-  pull: {
-    exclude: ['^__', '^sys\\\\.', '^igrations'],
-    preserveRelations: true,
-  },
-  generation: {
-    generateMetadata: true,
-  },
-};
-`;
+      const defaultConfigContent = defaultOrmConfigContent();
       await vscode.workspace.fs.writeFile(newConfigPath, new TextEncoder().encode(defaultConfigContent));
       const doc = await vscode.workspace.openTextDocument(newConfigPath);
       await vscode.window.showTextDocument(doc);
@@ -281,53 +247,41 @@ module.exports = {
   context.subscriptions.push(openConfigCommand);
 
   // Commands use the selected workspace and pass credentials through the terminal environment.
-  async function runAn5Command(cmdName: string, defaultNpmScript: string, selectedFolder?: vscode.WorkspaceFolder, scriptArgs: string[] = []) {
+  async function runAn5Action(spec: OrmActionSpec, selectedFolder?: vscode.WorkspaceFolder) {
     if (!vscode.workspace.isTrusted) { vscode.window.showErrorMessage('Trust this workspace before running AN5 commands.'); return; }
     const folder = selectedFolder || await connections.pickFolder();
     if (!folder) return;
-    if (cmdName === 'push' || cmdName === 'pull' || cmdName === 'cleanup' || cmdName === 'restore') {
-      const action =
-        cmdName === 'push'
-          ? 'Push schema'
-          : cmdName === 'pull'
-            ? 'Pull schema'
-            : cmdName === 'cleanup'
-              ? 'Clean up schema'
-              : 'Restore snapshot';
-      const description = cmdName === 'push'
-        ? 'This can change database tables and columns.'
-        : cmdName === 'pull'
-          ? 'This can overwrite schema files.'
-          : cmdName === 'cleanup'
-            ? 'This will drop orphan views, blocking foreign keys, and tables not defined in your .an5 schema.'
-            : 'This will overwrite the SQLite database file with the latest snapshot (saving a pre-restore backup first).';
-      if (await vscode.window.showWarningMessage(`${action} in ${folder.name}? ${description}`, { modal: true }, action) !== action) return;
+    if (spec.confirm) {
+      const answer = await vscode.window.showWarningMessage(
+        `${spec.confirm.buttonLabel} in ${folder.name}? ${spec.confirm.description}`,
+        { modal: true },
+        spec.confirm.buttonLabel,
+      );
+      if (answer !== spec.confirm.buttonLabel) return;
     }
     try {
       const ws = resolveWorkspace(folder.uri.fsPath);
-      const needsSchema = cmdName !== 'pull' && !cmdName.startsWith('snapshot') && !cmdName.startsWith('restore');
-      if (needsSchema && !ws.schemaFiles.length) throw new Error('No .an5 schema files found. Create a schema before generating or pushing.');
+      if (spec.requiresSchema && !ws.schemaFiles.length) throw new Error('No .an5 schema files found. Create a schema before generating or pushing.');
       const active = await connections.environment(folder);
-      const plan = projectCommand({ ...ws, connectionString: active.DATABASE_URL || ws.connectionString }, defaultNpmScript, scriptArgs, nodeRuntime(vscode.workspace.getConfiguration('an5', folder.uri).get<string>('nodePath')));
+      const plan = projectCommand(
+        { ...ws, connectionString: active.DATABASE_URL || ws.connectionString },
+        spec.script,
+        [...spec.args],
+        nodeRuntime(vscode.workspace.getConfiguration('an5', folder.uri).get<string>('nodePath')),
+      );
       const options = { cwd: plan.cwd, env: plan.env };
       const execution = plan.shell
         ? new vscode.ShellExecution(plan.command, plan.args, options)
         : new vscode.ProcessExecution(plan.command, plan.args, options);
-      const task = new vscode.Task({ type: 'an5', action: cmdName }, vscode.workspace.getWorkspaceFolder(folder.uri) || folder, `AN5: ${cmdName}`, 'AN5 ORM', execution);
+      const task = new vscode.Task({ type: 'an5', action: spec.id }, vscode.workspace.getWorkspaceFolder(folder.uri) || folder, `AN5: ${spec.id}`, 'AN5 ORM', execution);
       task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.New, clear: false };
       await vscode.tasks.executeTask(task);
     } catch (error) { vscode.window.showErrorMessage(`AN5: ${(error as Error).message}`); }
-
   }
-  context.subscriptions.push(vscode.commands.registerCommand('an5.generate', (folder?: vscode.WorkspaceFolder) => runAn5Command('generate', 'generate', folder)));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.push', (folder?: vscode.WorkspaceFolder) => runAn5Command('push', 'db:push', folder)));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.pull', (folder?: vscode.WorkspaceFolder) => runAn5Command('pull', 'db:pull', folder)));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.cleanupPreview', (folder?: vscode.WorkspaceFolder) => runAn5Command('cleanup-preview', 'db:cleanup', folder, ['--preview'])));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.cleanup', (folder?: vscode.WorkspaceFolder) => runAn5Command('cleanup', 'db:cleanup', folder)));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.snapshotList', (folder?: vscode.WorkspaceFolder) => runAn5Command('snapshot-list', 'db:snapshot', folder, ['list'])));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.snapshotCreate', (folder?: vscode.WorkspaceFolder) => runAn5Command('snapshot-create', 'db:snapshot', folder, ['create'])));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.restorePreview', (folder?: vscode.WorkspaceFolder) => runAn5Command('restore-preview', 'db:restore', folder, ['--preview'])));
-  context.subscriptions.push(vscode.commands.registerCommand('an5.restore', (folder?: vscode.WorkspaceFolder) => runAn5Command('restore', 'db:restore', folder)));
+
+  for (const spec of ORM_ACTIONS) {
+    context.subscriptions.push(vscode.commands.registerCommand(spec.command, (folder?: vscode.WorkspaceFolder) => runAn5Action(spec, folder)));
+  }
 
   // Completion & Hover provider for an5Orm.config.js / cjs
   const configSelector: vscode.DocumentFilter[] = [
