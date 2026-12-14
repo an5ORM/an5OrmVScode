@@ -1,8 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.11] - 2026-12-14
 
 ### Added
+- **Database command parity** — added `db:push --dry-run`, the full `db:migrate` lifecycle (`status`, `diff`, `generate`, `apply --preview`/`apply`, `rollback --preview`/`rollback`), and `db:seed` to the Command Palette, Status Bar QuickPick, Project Actions sidebar, and Workspace Tooling webview through a unified `ORM_ACTIONS` registry.
+- **SQLite snapshot and restore** — added `db:snapshot` (`list`, `create`) and `db:restore` (`--preview` and confirmed restore) commands, MCP tools `an5_list_snapshots`, `an5_preview_restore`, and `an5_snapshot`, and `noSnapshot` support on the push, migrate, and cleanup MCP tools.
 - Added `db:snapshot` (`list`, `create`) and `db:restore` (`--preview` and confirmed restore) support across `projectCommand` (`dist/cli.js`, `dist/snapshot.js`, `snapshot.ts`, and workspace npm scripts), VS Code commands (`AN5: List SQLite Snapshots`, `AN5: Create SQLite Snapshot`, `AN5: Preview SQLite Snapshot Restore`, and `AN5: Restore Latest SQLite Snapshot` with modal confirmation), Status Bar QuickPick, Project Actions sidebar, and Workspace Tooling webview.
 - Added MCP tools `an5_list_snapshots` (read-only `db:snapshot list`), `an5_preview_restore` (read-only `db:restore --preview` with optional path-safe `file`), and `an5_snapshot` (`action: "create" | "restore"` requiring `confirm: true`, with optional `file`, `preview`, and `noSnapshot`).
 - Added optional `noSnapshot?: boolean` (`--no-snapshot`) support to `an5_push_schema`, `an5_migrate` (`apply` and `rollback`), and `an5_cleanup` MCP tools.
