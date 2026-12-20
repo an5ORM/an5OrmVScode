@@ -63,6 +63,26 @@ function assertOptionalBoolean(optionName: string, value: unknown): void {
   }
 }
 
+function validatePositiveInteger(optionName: string, value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`The ${optionName} option must be a positive integer.`);
+  }
+  return value;
+}
+
+function validateSnapshotTables(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error('The tables option must be a non-empty array of table names.');
+  }
+  return value.map((item) => {
+    const trimmed = typeof item === 'string' ? item.trim() : '';
+    if (!trimmed || !/^[\w.]+$/.test(trimmed)) {
+      throw new Error('Each table name in tables must be a valid table identifier.');
+    }
+    return trimmed;
+  });
+}
+
 /** Validates a single-segment snapshot or migration filename without path traversal. */
 function validateBackupFileName(raw: unknown, label: string, kind: string): string {
   const target = typeof raw === 'string' ? raw.trim() : '';
@@ -357,9 +377,9 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_list_snapshots',
       description:
-        'List saved SQLite database backups in .an5/snapshots/ (newest first) via db:snapshot list.',
+        'List saved database snapshots in .an5/snapshots/ (SQLite .bak backups or PostgreSQL/MySQL/SQL Server logical .json/.json.gz dumps, newest first) via db:snapshot list.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      annotations: { title: 'List AN5 SQLite snapshots', ...readOnly },
+      annotations: { title: 'List AN5 database snapshots', ...readOnly },
       async handler(args) {
         if (Object.keys(args).length > 0) {
           throw new Error('an5_list_snapshots does not accept parameters.');
@@ -371,7 +391,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_preview_restore',
       description:
-        'Preview restoring a saved SQLite snapshot from .an5/snapshots/ without overwriting the database (db:restore --preview). Defaults to the newest snapshot when file is omitted.',
+        'Preview restoring a saved database snapshot (.bak, .json, or .json.gz) from .an5/snapshots/ without modifying the database (db:restore --preview). Defaults to the newest snapshot when file is omitted.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -382,7 +402,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         },
         additionalProperties: false,
       },
-      annotations: { title: 'Preview AN5 SQLite snapshot restore (dry-run)', ...readOnly },
+      annotations: { title: 'Preview AN5 database snapshot restore (dry-run)', ...readOnly },
       async handler(args) {
         const allowedOptions = ['file'];
         if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
@@ -691,7 +711,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_snapshot',
       description:
-        'Manage file-backed SQLite snapshots in .an5/snapshots/: create a manual snapshot (action: "create") or restore a saved snapshot (action: "restore", with optional file, preview: true, or noSnapshot: true). Requires confirm: true.',
+        'Manage database snapshots in .an5/snapshots/: create a SQLite .bak backup or non-SQLite logical .json/.json.gz dump (action: "create", with optional compress, tables, pageSize, maxRows), or restore a saved snapshot (action: "restore", with optional file, preview: true, or noSnapshot: true). Requires confirm: true.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -700,13 +720,31 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
             description: 'Snapshot operation to execute',
             enum: ['create', 'restore'],
           },
+          compress: {
+            type: 'boolean',
+            description: 'Write gzip-compressed .json.gz logical dump on PostgreSQL/MySQL/SQL Server (--compress)',
+            default: false,
+          },
+          tables: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional table names to include in a non-SQLite logical snapshot (--tables)',
+          },
+          pageSize: {
+            type: 'number',
+            description: 'Optional pagination batch size for non-SQLite logical snapshots (--page-size)',
+          },
+          maxRows: {
+            type: 'number',
+            description: 'Optional row cap per table for non-SQLite logical snapshots (--max-rows)',
+          },
           file: {
             type: 'string',
             description: 'Optional snapshot filename inside .an5/snapshots/ for restore (defaults to newest)',
           },
           preview: {
             type: 'boolean',
-            description: 'Preview restore plan without overwriting the SQLite database (--preview)',
+            description: 'Preview restore plan without modifying the database (--preview)',
             default: false,
           },
           noSnapshot: {
@@ -720,24 +758,39 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         additionalProperties: false,
       },
       annotations: {
-        title: 'Create or restore an AN5 SQLite snapshot', destructiveHint: true, openWorldHint: false },
+        title: 'Create or restore an AN5 database snapshot', destructiveHint: true, openWorldHint: false },
       async handler(args) {
-        const allowedOptions = ['action', 'file', 'preview', 'noSnapshot', 'confirm'];
+        const allowedOptions = ['action', 'compress', 'tables', 'pageSize', 'maxRows', 'file', 'preview', 'noSnapshot', 'confirm'];
         if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
-          throw new Error('Unknown snapshot option; supported options are action, file, preview, noSnapshot, and confirm.');
+          throw new Error('Unknown snapshot option; supported options are action, compress, tables, pageSize, maxRows, file, preview, noSnapshot, and confirm.');
         }
         assertConfirmed('an5_snapshot', args);
         const action = typeof args.action === 'string' ? args.action : '';
         if (action !== 'create' && action !== 'restore') {
           throw new Error('Snapshot action must be "create" or "restore".');
         }
+        assertOptionalBoolean('compress', args.compress);
         assertOptionalBoolean('preview', args.preview);
         assertOptionalBoolean('noSnapshot', args.noSnapshot);
         if (action === 'create') {
           if (args.file !== undefined || args.preview !== undefined || args.noSnapshot !== undefined) {
             throw new Error('The file, preview, and noSnapshot options are only supported for snapshot restore.');
           }
-          return runOrmScript(resolve(), 'db:snapshot', ['create']);
+          const createArgs = ['create'];
+          if (args.tables !== undefined) {
+            createArgs.push('--tables', validateSnapshotTables(args.tables).join(','));
+          }
+          if (args.pageSize !== undefined) {
+            createArgs.push('--page-size', String(validatePositiveInteger('pageSize', args.pageSize)));
+          }
+          if (args.maxRows !== undefined) {
+            createArgs.push('--max-rows', String(validatePositiveInteger('maxRows', args.maxRows)));
+          }
+          if (args.compress === true) createArgs.push('--compress');
+          return runOrmScript(resolve(), 'db:snapshot', createArgs);
+        }
+        if (args.compress !== undefined || args.tables !== undefined || args.pageSize !== undefined || args.maxRows !== undefined) {
+          throw new Error('The compress, tables, pageSize, and maxRows options are only supported for snapshot create.');
         }
         const extra: string[] = [];
         if (args.file !== undefined) {
@@ -745,6 +798,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         }
         if (args.preview === true) extra.push('--preview');
         if (args.noSnapshot === true) extra.push('--no-snapshot');
+        if (args.preview !== true) extra.push('--yes');
         return runOrmScript(resolve(), 'db:restore', extra);
       },
     },

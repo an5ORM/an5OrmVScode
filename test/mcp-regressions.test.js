@@ -306,6 +306,11 @@ test('snapshot MCP tools and noSnapshot options validate inputs and forward flag
     await assert.rejects(tools.an5_snapshot.handler({ action: 'list', confirm: true }), /must be "create" or "restore"/);
     await assert.rejects(tools.an5_snapshot.handler({ action: 'create', file: 'a.bak', confirm: true }), /only supported for snapshot restore/);
     await assert.rejects(tools.an5_snapshot.handler({ action: 'create', preview: true, confirm: true }), /only supported for snapshot restore/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'restore', compress: true, confirm: true }), /only supported for snapshot create/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'restore', tables: ['users'], confirm: true }), /only supported for snapshot create/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create', compress: 'yes', confirm: true }), /must be a boolean/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create', pageSize: 0, confirm: true }), /positive integer/);
+    await assert.rejects(tools.an5_snapshot.handler({ action: 'create', tables: ['bad;drop'], confirm: true }), /valid table identifier/);
     await assert.rejects(tools.an5_snapshot.handler({ action: 'restore', noSnapshot: 'yes', confirm: true }), /must be a boolean/);
     await assert.rejects(tools.an5_snapshot.handler({ action: 'restore', file: 'sub/a.bak', confirm: true }), /filename without path separators/);
 
@@ -323,6 +328,16 @@ test('snapshot MCP tools and noSnapshot options validate inputs and forward flag
     const createOut = await tools.an5_snapshot.handler({ action: 'create', confirm: true });
     assert.match(createOut, /SNAP_ARGS=\["create"\]/);
 
+    const createLogicalOut = await tools.an5_snapshot.handler({
+      action: 'create',
+      tables: ['dbo.users', 'orders'],
+      pageSize: 250,
+      maxRows: 1000,
+      compress: true,
+      confirm: true,
+    });
+    assert.match(createLogicalOut, /SNAP_ARGS=\["create","--tables","dbo\.users,orders","--page-size","250","--max-rows","1000","--compress"\]/);
+
     const restoreOut = await tools.an5_snapshot.handler({
       action: 'restore',
       file: 'app.sqlite.2026.bak',
@@ -331,6 +346,13 @@ test('snapshot MCP tools and noSnapshot options validate inputs and forward flag
       confirm: true,
     });
     assert.match(restoreOut, /RESTORE_ARGS=\["app\.sqlite\.2026\.bak","--preview","--no-snapshot"\]/);
+
+    const confirmedRestoreOut = await tools.an5_snapshot.handler({
+      action: 'restore',
+      file: 'data-dump-postgres.json.gz',
+      confirm: true,
+    });
+    assert.match(confirmedRestoreOut, /RESTORE_ARGS=\["data-dump-postgres\.json\.gz","--yes"\]/);
 
     const pushOut = await tools.an5_push_schema.handler({ noSnapshot: true, confirm: true });
     assert.match(pushOut, /PUSH_ARGS=\["--no-snapshot"\]/);
