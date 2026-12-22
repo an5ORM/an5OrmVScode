@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Upgraded `@vscode/vsce` (`^4.1.1`) and `ovsx` (`^1.5.0`) devDependencies to Node 22+ releases without transitive `cheerio`, `css-what`, `follow-redirects`, or `parse5@7` advisories.
+
 ### Added
 - **Cross-provider snapshot & restore parity across VS Code commands and MCP tools (`orm-actions.ts`, `mcp/tools.ts`, `package.json`)** — updated `an5.snapshotList`, `an5.snapshotCreate`, `an5.restorePreview`, and `an5.restore` labels and confirmation copy to cover both SQLite `.bak` backups and non-SQLite logical `.json`/`.json.gz` dumps, forwarded `--yes` automatically after modal confirmation on `an5.migrateApply`, `an5.migrateRollback`, and `an5.restore` to eliminate duplicate TTY confirmation prompts in task terminals, updated `an5_list_snapshots` and `an5_preview_restore` descriptions, and added `compress` (`--compress`), `tables` (`--tables`), `pageSize` (`--page-size`), `maxRows` (`--max-rows`), and confirmed `--yes` forwarding to `an5_snapshot` with strict parameter validation in `test/mcp-regressions.test.js`.
 
