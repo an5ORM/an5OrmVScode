@@ -118,10 +118,10 @@ for confirmation.
 | `an5_analyze_schema` | Missing keys, unindexed foreign keys, unique candidates |
 | `an5_generate_code` | Request-specific schema/API context for the calling model to write application code |
 | `an5_read_schema_file` | Raw contents of a `.an5` file (workspace-scoped) |
-| `an5_query_database` | Run a `SELECT`; other statements are rejected |
+| `an5_query_database` | Run a read-only `SELECT` or `WITH ... SELECT` CTE; other statements are rejected |
 | `an5_describe_table` | Table columns from the schema, else from the database |
 | `an5_database_health` | Connectivity and latency check |
-| `an5_verify_query` | Validate a `SELECT` query against the live database |
+| `an5_verify_query` | Validate a read-only `SELECT` or `WITH ... SELECT` query against the live database |
 | `an5_preview_push` | Dry-run `db:push` (`--dry-run`) DDL output without modifying the database |
 | `an5_preview_cleanup` | Dry-run `db:cleanup` (`--preview`) plan for orphan views, foreign keys, and tables |
 | `an5_list_snapshots` | List saved `.an5/snapshots/*.bak` SQLite backups (newest first) |

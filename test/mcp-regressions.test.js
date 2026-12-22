@@ -9,8 +9,30 @@ const { assertSelectQuery } = require('../dist/mcp/select-query');
 const { linkOrCopy } = require('./symlink-helper');
 
 test('SELECT guard distinguishes SQL from quoted text and comments', () => {
-  for (const sql of ["SELECT ';DELETE' AS value; -- end", '/* comment */ SELECT 1', 'SELECT $$; DELETE$$', 'SELECT [into] FROM [update]']) assert.doesNotThrow(() => assertSelectQuery(sql));
-  for (const sql of ['SELECT 1; DELETE FROM users', 'SELECT * INTO copy FROM users', "SELECT 1 INTO OUTFILE '/tmp/file'", 'SELECT * FROM users FOR UPDATE', "SELECT 'unclosed", 'SELECT 1 /* unclosed', 'SELECT 1 /*! INTO copy */']) assert.throws(() => assertSelectQuery(sql));
+  for (const sql of [
+    "SELECT ';DELETE' AS value; -- end",
+    '/* comment */ SELECT 1',
+    'SELECT $$; DELETE$$',
+    'SELECT [into] FROM [update]',
+    'WITH recent AS (SELECT 1 AS n) SELECT n FROM recent',
+    'WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 3) SELECT x FROM cnt',
+    '(SELECT 1 AS n) UNION (SELECT 2 AS n)',
+  ]) assert.doesNotThrow(() => assertSelectQuery(sql));
+  for (const sql of [
+    'SELECT 1; DELETE FROM users',
+    'SELECT * INTO copy FROM users',
+    "SELECT 1 INTO OUTFILE '/tmp/file'",
+    'SELECT * FROM users FOR UPDATE',
+    "SELECT 'unclosed",
+    'SELECT 1 /* unclosed',
+    'SELECT 1 /*! INTO copy */',
+    'TRUNCATE TABLE users',
+    'WITH deleted AS (DELETE FROM users RETURNING *) SELECT * FROM deleted',
+    'WITH vals AS (SELECT 1 AS id) INSERT INTO users SELECT id FROM vals',
+    'WITH vals AS (SELECT 1 AS id) UPDATE users SET name = \'x\'',
+    'PRAGMA table_info(users)',
+    'WITH x AS (VALUES (1)) SELECT * FROM x; DROP TABLE users',
+  ]) assert.throws(() => assertSelectQuery(sql));
 });
 
 test('MCP uses supplied workspace, blocks sibling prefixes and symlink escapes', async () => {
@@ -44,12 +66,24 @@ test('live table description works with SQLite and no schema files', async () =>
   linkOrCopy(path.dirname(path.dirname(require.resolve('@an5/adapters'))), path.join(dir, 'node_modules', '@an5', 'adapters'), 'junction');
   try {
     await adapter.exec('CREATE TABLE custom (key INTEGER PRIMARY KEY, value TEXT DEFAULT \'x\')');
-    const tool = createTools(() => ws).find(t => t.name === 'an5_describe_table');
+    await adapter.exec("INSERT INTO custom (key, value) VALUES (1, 'alpha'), (2, 'beta')");
+    const wsTools = createTools(() => ws);
+    const tool = wsTools.find(t => t.name === 'an5_describe_table');
     const result = JSON.parse(await tool.handler({ table: 'custom' }));
     assert.equal(result.source, 'database');
     assert.equal(result.columns[0].isPrimaryKey, true);
     assert.equal(result.columns[0].isNullable, false);
     assert.equal(result.columns[1].defaultValue, "'x'");
+
+    const queryTool = wsTools.find(t => t.name === 'an5_query_database');
+    const cteRows = JSON.parse(await queryTool.handler({ sql: 'WITH top_keys AS (SELECT key, value FROM custom WHERE key >= 2) SELECT key, value FROM top_keys' }));
+    assert.equal(cteRows.rowCount, 1);
+    assert.equal(cteRows.rows[0].value, 'beta');
+
+    const verifyTool = wsTools.find(t => t.name === 'an5_verify_query');
+    const verifiedCte = JSON.parse(await verifyTool.handler({ sql: 'WITH cte AS (SELECT COUNT(*) AS total FROM custom) SELECT total FROM cte' }));
+    assert.equal(verifiedCte.valid, true);
+    assert.equal(verifiedCte.sampleRows[0].total, 2);
   } finally { await adapter.$disconnect(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

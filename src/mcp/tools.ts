@@ -278,11 +278,11 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_query_database',
       description:
-        'Run a read-only SELECT against the database configured by DATABASE_URL and return the rows. Statements other than SELECT are rejected.',
+        'Run a read-only SELECT or CTE (WITH ... SELECT) query against the database configured by DATABASE_URL and return the rows. Non-read-only or multi-statement queries are rejected.',
       inputSchema: {
         type: 'object',
         properties: {
-          sql: { type: 'string', description: 'A single SELECT statement' },
+          sql: { type: 'string', description: 'A single read-only SELECT or WITH ... SELECT statement' },
         },
         required: ['sql'],
       },
@@ -307,11 +307,11 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_verify_query',
       description:
-        'Verify a read-only SELECT query against the live database, returning column names, latency, and up to 5 sample rows, or an actionable error hint.',
+        'Verify a read-only SELECT or CTE (WITH ... SELECT) query against the live database, returning column names, latency, and up to 5 sample rows, or an actionable error hint.',
       inputSchema: {
         type: 'object',
         properties: {
-          sql: { type: 'string', description: 'A single SELECT statement to verify against the database' },
+          sql: { type: 'string', description: 'A single read-only SELECT or WITH ... SELECT statement to verify against the database' },
         },
         required: ['sql'],
       },
