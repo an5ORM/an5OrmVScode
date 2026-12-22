@@ -59,10 +59,16 @@ test('failed metadata update restores the previous secret', async () => {
 test('provider detection and relative SQLite paths match supported adapter formats', () => {
   assert.equal(providerOf('POSTGRESQL://host/db'), 'postgres');
   assert.equal(providerOf('Server=localhost;Database=db;Password=test'), 'mssql');
+  assert.equal(providerOf('Data Source=sqlhost,1433;Initial Catalog=app;User ID=sa'), 'mssql');
   assert.equal(providerOf('mysql2://host/db'), 'mysql');
   assert.equal(providerOf('mariadb://host/db'), 'mysql');
   assert.equal(providerOf('Server=db.internal;Port=3306;Database=app;Uid=root;Pwd=pw'), 'mysql');
+  assert.equal(providerOf('Server=db.internal;AllowPublicKeyRetrieval=True;Database=app'), 'mysql');
   assert.equal(providerOf('Host=pg.internal;Port=5432;DbName=app;Username=postgres'), 'postgres');
+  assert.equal(providerOf('Host=pg.internal;Database=app;Username=postgres;Password=sec'), 'postgres');
+  assert.equal(providerOf('file:./test.sqlite?mode=rwc'), 'sqlite');
+  assert.equal(providerOf('Data Source=./test.sqlite;Mode=ReadWrite'), 'sqlite');
+  assert.equal(providerOf('Data Source=:memory:'), 'sqlite');
   assert.equal(providerOf('nbase://localhost:1307'), 'nbase');
   assert.equal(providerOf('qdrant://localhost:6333?collection=articles'), 'qdrant');
   assert.equal(providerOf('qdrant:https://cloud.qdrant.io:6333?apiKey=secret'), 'qdrant');
@@ -71,6 +77,9 @@ test('provider detection and relative SQLite paths match supported adapter forma
   assert.equal(providerOf('weaviate://localhost:8080?className=Article'), 'weaviate');
   assert.equal(providerOf('milvus://localhost:19530?collection=articles'), 'milvus');
   assert.equal(normalizeConnectionString('/tmp/project', 'sqlite:./test.sqlite'), `sqlite:${path.resolve('/tmp/project', 'test.sqlite')}`);
+  assert.equal(normalizeConnectionString('/tmp/project', 'file:./test.sqlite?mode=rwc'), `sqlite:${path.resolve('/tmp/project', 'test.sqlite')}`);
+  assert.equal(normalizeConnectionString('/tmp/project', 'Data Source=./test.sqlite;Mode=ReadWrite'), `sqlite:${path.resolve('/tmp/project', 'test.sqlite')}`);
+  assert.equal(normalizeConnectionString('/tmp/project', 'Data Source=:memory:'), ':memory:');
   assert.equal(normalizeConnectionString('/tmp/project', 'sqlite::memory:'), ':memory:');
 });
 

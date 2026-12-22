@@ -8,16 +8,29 @@ export function providerOf(value: string): string {
   const cs = value.trim();
   if (/^postgres(?:ql)?:\/\//i.test(cs)) return 'postgres';
   if (/^(?:mysql2?|mariadb):\/\//i.test(cs)) return 'mysql';
-  if (/^(sqlite:|:memory:$)/i.test(cs) || /\.(sqlite|sqlite3|db)$/i.test(cs)) return 'sqlite';
-  if (/^(mssql|sqlserver):\/\//i.test(cs)) return 'mssql';
+  if (/^(?:mssql|sqlserver):\/\//i.test(cs)) return 'mssql';
+  const basePath = cs.split('?')[0] ?? cs;
   if (
-    /(?:^|;)\s*host\s*=/i.test(cs)
-    && (/(?:^|;)\s*port\s*=\s*5432\b/i.test(cs) || /(?:^|;)\s*(?:dbname|sslmode)\s*=/i.test(cs))
+    /^(?:sqlite:|file:|:memory:$)/i.test(cs)
+    || /\.(?:sqlite|sqlite3|db)$/i.test(basePath)
+    || /(?:^|;)\s*(?:data\s*source|datasource)\s*=\s*(?::memory:|[^;]*\.(?:sqlite|sqlite3|db))(?:\s*(?:;|$))/i.test(cs)
+  ) {
+    return 'sqlite';
+  }
+  if (/(?:^|;)\s*(?:port\s*=\s*3306\b|(?:allowpublickeyretrieval|allowuservariables)\s*=)/i.test(cs)) {
+    return 'mysql';
+  }
+  if (
+    /(?:^|;|\s)port\s*=\s*5432\b/i.test(cs)
+    || (
+      /(?:^|;|\s)host\s*=/i.test(cs)
+      && /(?:^|;|\s)(?:dbname|sslmode|ssl\s*mode|username|database|user|user\s*id|uid|password|pwd)\s*=/i.test(cs)
+    )
   ) {
     return 'postgres';
   }
-  if (/(?:^|;)\s*(server|data source)\s*=/i.test(cs)) {
-    return /(?:^|;)\s*port\s*=\s*3306\b/i.test(cs) ? 'mysql' : 'mssql';
+  if (/(?:^|;)\s*(server|data\s*source|datasource)\s*=/i.test(cs)) {
+    return 'mssql';
   }
   if (/^googlesheets:\/\//i.test(cs)) return 'googlesheets';
   if (/^nbase:/i.test(cs)) return 'nbase';

@@ -5,7 +5,27 @@ import { providerOf } from './store';
 
 export function normalizeConnectionString(root: string, value: string): string {
   if (providerOf(value) !== 'sqlite') return value;
-  const file = value.replace(/^sqlite:\/\/\//i, '/').replace(/^sqlite:\/\//i, '').replace(/^sqlite:/i, '');
+  let target = value.trim();
+  if (/^(?:data\s*source|datasource)\s*=/i.test(target) || (!/^[a-z]+:/i.test(target) && target.includes(';'))) {
+    for (const rawPart of target.split(';')) {
+      const part = rawPart.trim();
+      const eqIdx = part.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = part.slice(0, eqIdx).trim().toLowerCase().replace(/\s+/g, '');
+      if (key === 'datasource') {
+        target = part.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+        break;
+      }
+    }
+  }
+  if (/^(?:sqlite|file):/i.test(target)) {
+    const qIdx = target.indexOf('?');
+    if (qIdx !== -1) target = target.slice(0, qIdx);
+  }
+  const file = target
+    .replace(/^(?:sqlite|file):\/\/\//i, '/')
+    .replace(/^(?:sqlite|file):\/\//i, '')
+    .replace(/^(?:sqlite|file):/i, '');
   if (file === ':memory:') return ':memory:';
   return `sqlite:${path.resolve(root, file)}`;
 }

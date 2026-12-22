@@ -61,7 +61,10 @@ export async function loadSchemaModels(ws: Workspace = resolveWorkspace()): Prom
     // The ORM validates field types per provider. Without this, a schema written
     // for PostgreSQL or SQLite is read as SQL Server and every other MCP tool
     // reports it as broken.
-    const provider = ws.connectionString && /^(sqlite:|:memory:$)/i.test(ws.connectionString) ? 'sqlite'
+    const provider = ws.connectionString && (
+      /^(?:sqlite:|file:|:memory:$)/i.test(ws.connectionString)
+      || /(?:^|;)\s*(?:data\s*source|datasource)\s*=\s*(?::memory:|[^;]*\.(?:sqlite|sqlite3|db))(?:\s*(?:;|$))/i.test(ws.connectionString)
+    ) ? 'sqlite'
       : ws.connectionString && generator.detectProvider ? generator.detectProvider(ws.connectionString)
       : generator.providerForProject?.(ws.root, { ...process.env, ...(ws.connectionString ? { DATABASE_URL: ws.connectionString } : {}) });
     // The shared parser reads one directory, while discovery also finds nested files.
