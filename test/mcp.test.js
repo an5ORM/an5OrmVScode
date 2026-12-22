@@ -387,6 +387,54 @@ test('analyzeSchema flags missing primary keys and unindexed foreign keys', () =
   assert.ok(messages.includes('not indexed'), messages);
 });
 
+test('fallback parser supports @@schema(""), parameterized types with spaces, @unique(map:), and views', () => {
+  const richSchema = `model Invoice {
+  id       INTEGER @id
+  code     VARCHAR(32) @unique(map: "UQ_invoice_code") @description("Invoice code") @default("INV-0")
+  total    DECIMAL(10, 2)?
+  rate     DOUBLE PRECISION
+  @@map("invoices")
+  @@schema("")
+}
+
+view ActiveInvoice {
+  id    INTEGER
+  total DECIMAL(10, 2)?
+  @@map("active_invoices")
+  @@schema("")
+  @@sql("""
+    SELECT id, total FROM invoices
+    WHERE '}' <> '{'
+  """)
+}
+`;
+  const models = parseSchemaFiles([{ path: 'billing.an5', contents: richSchema }]);
+  assert.strictEqual(models.length, 2);
+
+  const invoice = models.find((m) => m.name === 'Invoice');
+  assert.strictEqual(invoice.schemaName, '');
+  assert.strictEqual(invoice.isView, undefined);
+  assert.strictEqual(invoice.relations.length, 0);
+  const code = invoice.fields.find((f) => f.name === 'code');
+  assert.strictEqual(code.isUnique, true);
+  assert.strictEqual(code.hasDefault, true);
+  assert.strictEqual(code.description, 'Invoice code');
+  const total = invoice.fields.find((f) => f.name === 'total');
+  assert.strictEqual(total.sqlType, 'DECIMAL(10, 2)');
+  assert.strictEqual(total.isOptional, true);
+  const rate = invoice.fields.find((f) => f.name === 'rate');
+  assert.strictEqual(rate.sqlType, 'DOUBLE PRECISION');
+
+  const view = models.find((m) => m.name === 'ActiveInvoice');
+  assert.strictEqual(view.isView, true);
+  assert.strictEqual(view.schemaName, '');
+  assert.strictEqual(view.tableName, 'active_invoices');
+  assert.strictEqual(view.fields.find((f) => f.name === 'total').sqlType, 'DECIMAL(10, 2)');
+
+  const report = analyzeSchema(models);
+  assert.strictEqual(report.issues.some((i) => i.model === 'ActiveInvoice'), false);
+});
+
 // ─── End-to-end over stdio ────────────────────────────────────────────────────
 
 console.log('\nServer process:');

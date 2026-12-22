@@ -33,6 +33,7 @@ export interface An5Model {
   name: string;
   tableName: string;
   schemaName: string;
+  isView?: boolean;
   description?: string;
   fields: An5Field[];
   relations: An5Relation[];
@@ -40,7 +41,60 @@ export interface An5Model {
   sourceFile?: string;
 }
 
-const SQL_TYPE = /^[A-Z][A-Z0-9_]*(\(.*\))?$/;
+const MULTI_WORD_SQL_TYPE =
+  /^(?:DOUBLE\s+PRECISION|CHARACTER\s+VARYING|TIMESTAMP\s+(?:WITH|WITHOUT)\s+TIME\s+ZONE|TIME\s+(?:WITH|WITHOUT)\s+TIME\s+ZONE)(?:\s*\([^)]*\))?(?:\[\]|\?)?/;
+const SINGLE_WORD_TYPE = /^[A-Za-z_][A-Za-z0-9_]*(?:\s*\([^)]*\))?(?:\[\]|\?)?/;
+const SQL_TYPE =
+  /^(?:[A-Z][A-Z0-9_]*(?:\s*\([^)]*\))?|(?:DOUBLE\s+PRECISION|CHARACTER\s+VARYING|TIMESTAMP\s+(?:WITH|WITHOUT)\s+TIME\s+ZONE|TIME\s+(?:WITH|WITHOUT)\s+TIME\s+ZONE)(?:\s*\([^)]*\))?)$/;
+
+function splitFieldLine(line: string): { fieldName: string; rawType: string; rest: string } | null {
+  const head = line.match(/^(\S+)\s+([\s\S]+)$/);
+  if (!head?.[1] || !head[2]) return null;
+  const fieldName = head[1];
+  const remainder = head[2].trim();
+  const typeMatch = remainder.match(MULTI_WORD_SQL_TYPE) ?? remainder.match(SINGLE_WORD_TYPE);
+  if (!typeMatch) return null;
+  const rawType = typeMatch[0];
+  const rest = remainder.slice(rawType.length).trim();
+  return { fieldName, rawType, rest };
+}
+
+/** Splits field attributes on top-level whitespace outside parentheses and quoted strings. */
+function splitAttributes(rest: string): string[] {
+  const attrs: string[] = [];
+  let buf = '';
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < rest.length; i++) {
+    const ch = rest[i]!;
+    if (quote !== null) {
+      buf += ch;
+      if (ch === '\\' && i + 1 < rest.length) {
+        buf += rest[++i];
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      buf += ch;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    if (depth === 0 && /\s/.test(ch)) {
+      if (buf) {
+        attrs.push(buf);
+        buf = '';
+      }
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf) attrs.push(buf);
+  return attrs;
+}
 
 function toSnakeCase(value: string): string {
   return value
@@ -74,11 +128,12 @@ function resolveRelationKeys(models: An5Model[]): void {
   }
 }
 
-function parseModelBlock(name: string, body: string[], sourceFile: string): An5Model {
+function parseModelBlock(name: string, body: string[], sourceFile: string, isView = false): An5Model {
   const model: An5Model = {
     name,
     tableName: `${name.toLowerCase()}s`,
     schemaName: 'dbo',
+    ...(isView ? { isView: true } : {}),
     fields: [],
     relations: [],
     sourceFile,
@@ -88,32 +143,33 @@ function parseModelBlock(name: string, body: string[], sourceFile: string): An5M
     const line = raw.trim();
     if (!line || line.startsWith('//')) continue;
 
-    const mapMatch = line.match(/^@@map\("(.+)"\)/);
+    const mapMatch = line.match(/^@@map\("((?:[^"\\]|\\.)+)"\)/);
     if (mapMatch?.[1]) {
       model.tableName = mapMatch[1];
       continue;
     }
-    const schemaMatch = line.match(/^@@schema\("(.+)"\)/);
-    if (schemaMatch?.[1]) {
-      model.schemaName = schemaMatch[1];
+    const schemaMatch = line.match(/^@@schema\("((?:[^"\\]|\\.)*)"\)/);
+    if (schemaMatch) {
+      model.schemaName = schemaMatch[1].trim();
       continue;
     }
-    const descriptionMatch = line.match(/^@@description\("(.+)"\)/);
-    if (descriptionMatch?.[1]) {
+    const descriptionMatch = line.match(/^@@description\("((?:[^"\\]|\\.)*)"\)/);
+    if (descriptionMatch) {
       model.description = descriptionMatch[1];
       continue;
     }
     if (line.startsWith('@@')) continue;
 
-    const [fieldName, rawType] = line.split(/\s+/, 2);
-    if (!fieldName || !rawType) continue;
+    const parsed = splitFieldLine(line);
+    if (!parsed) continue;
+    const { fieldName, rawType, rest } = parsed;
 
     const isArray = rawType.endsWith('[]');
     const isOptional = rawType.endsWith('?');
-    const baseType = rawType.replace('[]', '').replace('?', '');
-    const attributes = line.split(/\s+/).slice(2);
-    // A description can sit on a field or on a relation, so read it once here.
-    const lineDescription = line.match(/@description\("(.+)"\)/)?.[1];
+    const baseType = rawType.replace(/\[\]|\?$/g, '');
+    const attributes = rest ? splitAttributes(rest) : [];
+    // A description can sit on a field or on a relation, so read it without spanning into sibling attributes.
+    const lineDescription = rest.match(/@description\("((?:[^"\\]|\\.)*)"\)/)?.[1];
 
     if (!SQL_TYPE.test(baseType)) {
       model.relations.push({
@@ -121,9 +177,9 @@ function parseModelBlock(name: string, body: string[], sourceFile: string): An5M
         target: baseType,
         isArray,
         isOptional,
-        foreignKey: line.match(/fields:\s*\[(\w+)\]/)?.[1],
-        localKey: line.match(/references:\s*\[(\w+)\]/)?.[1],
-        ...(lineDescription ? { description: lineDescription } : {}),
+        foreignKey: rest.match(/fields:\s*\[(\w+)\]/)?.[1],
+        localKey: rest.match(/references:\s*\[(\w+)\]/)?.[1],
+        ...(lineDescription !== undefined ? { description: lineDescription } : {}),
       });
       continue;
     }
@@ -132,38 +188,53 @@ function parseModelBlock(name: string, body: string[], sourceFile: string): An5M
       name: fieldName,
       sqlType: baseType,
       isOptional,
-      isId: attributes.includes('@id'),
-      isUnique: attributes.includes('@unique'),
-      hasDefault: attributes.some((a) => a.startsWith('@default')),
+      isId: /(?:^|\s)@id(?![\w])/.test(rest),
+      isUnique: /(?:^|\s)@unique(?:\s*\([^)]*\)|(?![\w]))/.test(rest),
+      hasDefault: /(?:^|\s)@default\s*\(/.test(rest),
       attributes,
-      ...(lineDescription ? { description: lineDescription } : {}),
+      ...(lineDescription !== undefined ? { description: lineDescription } : {}),
     });
   }
 
   return model;
 }
 
-/** Parses one `.an5` file into its models. */
+function toggleTripleQuoteState(line: string, inTripleQuote: boolean): boolean {
+  let state = inTripleQuote;
+  let index = 0;
+  while ((index = line.indexOf('"""', index)) !== -1) {
+    state = !state;
+    index += 3;
+  }
+  return state;
+}
+
+/** Parses one `.an5` file into its models and views. */
 export function parseAn5File(filePath: string, contents: string): An5Model[] {
   const models: An5Model[] = [];
   const lines = contents.split(/\r?\n/);
 
-  let current: { name: string; body: string[] } | null = null;
+  let current: { name: string; isView: boolean; body: string[] } | null = null;
+  let inTripleQuote = false;
   for (const line of lines) {
-    const header = line.match(/^model\s+(\w+)\s*\{/);
-    if (header?.[1]) {
-      current = { name: header[1], body: [] };
-      continue;
+    const trimmed = line.trim();
+    if (!inTripleQuote) {
+      const header = trimmed.match(/^(model|view)\s+(\w+)\s*\{/);
+      if (header?.[1] && header[2]) {
+        current = { name: header[2], isView: header[1] === 'view', body: [] };
+        continue;
+      }
+      if (trimmed === '}') {
+        if (current) models.push(parseModelBlock(current.name, current.body, filePath, current.isView));
+        current = null;
+        continue;
+      }
     }
-    if (line.trim() === '}') {
-      if (current) models.push(parseModelBlock(current.name, current.body, filePath));
-      current = null;
-      continue;
-    }
+    inTripleQuote = toggleTripleQuoteState(line, inTripleQuote);
     if (current) current.body.push(line);
   }
   // Tolerate a missing trailing brace so a half-written file still yields data.
-  if (current) models.push(parseModelBlock(current.name, current.body, filePath));
+  if (current) models.push(parseModelBlock(current.name, current.body, filePath, current.isView));
 
   return models;
 }
@@ -186,6 +257,7 @@ export function analyzeSchema(models: An5Model[]): {
   const issues: Array<{ severity: string; model: string; field?: string; message: string; suggestion?: string }> = [];
 
   for (const model of models) {
+    if (model.isView) continue;
     if (!model.fields.some((f) => f.isId)) {
       issues.push({
         severity: 'error',
