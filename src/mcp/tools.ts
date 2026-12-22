@@ -9,7 +9,7 @@
  */
 import { generateClient } from '../generate-client';
 import { projectCommand } from '../project-command';
-import { describeColumns } from './describe-table';
+import { describeColumns, parseTableReference } from './describe-table';
 import { assertSelectQuery } from './select-query';
 import { execFile } from 'child_process';
 import { createRequire } from 'module';
@@ -428,14 +428,23 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
       },
       annotations: { title: 'Describe an AN5 table', ...readOnly },
       async handler(args) {
-        const table = String(args.table);
+        const rawTable = String(args.table);
+        const parsed = parseTableReference(rawTable);
         const ws = resolve();
         const models = ws.schemaFiles.length ? await loadSchemaModels(ws) : [];
-        const model = models.find(
-          (m) =>
-            m.name.toLowerCase() === table.toLowerCase() ||
-            m.tableName.toLowerCase() === table.toLowerCase(),
-        );
+        const qualifiedInput = parsed.schema ? `${parsed.schema}.${parsed.table}`.toLowerCase() : undefined;
+        const model = models.find((m) => {
+          if (m.name.toLowerCase() === rawTable.trim().toLowerCase()) return true;
+          if (qualifiedInput) {
+            if (qualifiedTable(m).toLowerCase() === qualifiedInput) return true;
+            return (
+              !m.schemaName
+              && ['dbo', 'public'].includes(parsed.schema!.toLowerCase())
+              && m.tableName.toLowerCase() === parsed.table.toLowerCase()
+            );
+          }
+          return m.tableName.toLowerCase() === parsed.table.toLowerCase();
+        });
         if (model) {
           return json({
             source: 'schema',
@@ -454,7 +463,8 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         const adapter = await createAn5Adapter({ connectionString: ws.connectionString });
         try {
           await adapter.$connect();
-          const columns = await describeColumns(adapter, table);
+          const columns = await describeColumns(adapter, parsed.table, parsed.schema);
+          const table = parsed.schema ? `${parsed.schema}.${parsed.table}` : parsed.table;
           return json({ source: 'database', table, columns });
         } finally {
           await adapter.$disconnect().catch(() => undefined);
@@ -505,7 +515,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_generate_client',
       description:
-        'Generate typed client code from the .an5 schema for TypeScript, Python, .NET, Go or Rust using the installed @an5/orm generator. Writes files to the workspace.',
+        'Generate typed client code from the .an5 schema for TypeScript, Python, .NET, Go, Rust, Java, Kotlin or Swift using the installed @an5/orm generator. Writes files to the workspace.',
       inputSchema: {
         type: 'object',
         properties: {

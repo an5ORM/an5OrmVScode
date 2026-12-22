@@ -435,3 +435,46 @@ test('snapshot MCP tools create, list, preview, and restore SQLite backups via @
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an5_describe_table and describeColumns support schema-qualified tables and 8-language client metadata', async () => {
+  const { describeColumns, parseTableReference } = require('../dist/mcp/describe-table');
+  assert.deepEqual(parseTableReference('sales.orders'), { table: 'orders', schema: 'sales' });
+  assert.deepEqual(parseTableReference('[sales].[orders]'), { table: 'orders', schema: 'sales' });
+  assert.deepEqual(parseTableReference('"analytics"."events"'), { table: 'events', schema: 'analytics' });
+
+  const calls = [];
+  const makeStub = (dialect) => ({
+    dialect,
+    async exec(sql, params) {
+      calls.push({ dialect, sql, params });
+      return [{ name: 'id', type: 'int', nullable: 'NO', primary_key: 1 }];
+    },
+  });
+  await describeColumns(makeStub('mssql'), '[sales].[orders]');
+  assert.deepEqual(calls.at(-1).params, { p_0: 'orders', p_1: 'sales' });
+  await describeColumns(makeStub('postgres'), '"analytics"."events"');
+  assert.deepEqual(calls.at(-1).params, { p_0: 'events', p_1: 'analytics' });
+  await describeColumns(makeStub('mysql'), '`reporting`.`metrics`');
+  assert.deepEqual(calls.at(-1).params, { p_0: 'metrics', p_1: 'reporting' });
+  assert.match(calls.at(-1).sql, /c\.TABLE_SCHEMA = @p_1/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-schema-qual-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'an5Schema'));
+    fs.writeFileSync(
+      path.join(dir, 'an5Schema', 'sales.an5'),
+      'model SalesOrder {\n  id INT @id\n  total DECIMAL(10, 2)\n  @@schema("sales")\n  @@map("orders")\n}\n',
+    );
+    const ws = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'sqlserver://localhost:1433;database=app' };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+    const described = JSON.parse(await tools.an5_describe_table.handler({ table: 'sales.orders' }));
+    assert.equal(described.source, 'schema');
+    assert.equal(described.name, 'SalesOrder');
+    assert.equal(described.table, 'sales.orders');
+    assert.ok(described.columns.some((c) => c.name === 'total'));
+
+    assert.match(tools.an5_generate_client.description, /Java, Kotlin or Swift/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
