@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **Connection dialect parity and Data Explorer credential redaction (`src/connections/store.ts`, `src/connections/runtime.ts`, `media/connections.js`)** — recognized `mysql2://` URIs alongside `mysql://`/`mariadb://` plus MySQL (`Port=3306`) and PostgreSQL (`Host=` with `Port=5432`/`DbName=`/`sslmode=`) ADO connection strings in `providerOf()`, added `mysql2:` URL support to the Visual Builder protocol map in `media/connections.js`, and extracted shared `sanitizeStderr()` redaction in `src/connections/runtime.ts` so `runExplorer()` masks credentials and secret query/key-value pairs from child stderr errors identically to `testConnection()`; verified in `test/connections.test.js` and `test/webview-browser.test.js`.
 - Upgraded `@vscode/vsce` (`^4.1.1`) and `ovsx` (`^1.5.0`) devDependencies to Node 22+ releases without transitive `cheerio`, `css-what`, `follow-redirects`, or `parse5@7` advisories.
 
 ### Added

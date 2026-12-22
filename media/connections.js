@@ -312,7 +312,7 @@
         return true;
       }
       const url = new URL(cs);
-      const provider = { 'postgres:':'postgres', 'postgresql:':'postgres', 'mysql:':'mysql', 'mariadb:':'mysql', 'sqlserver:':'mssql', 'mssql:':'mssql' }[url.protocol];
+      const provider = { 'postgres:':'postgres', 'postgresql:':'postgres', 'mysql:':'mysql', 'mysql2:':'mysql', 'mariadb:':'mysql', 'sqlserver:':'mssql', 'mssql:':'mssql' }[url.protocol];
       if (!provider || url.hash) return false;
       const allowed = provider === 'postgres' ? ['sslmode'] : provider === 'mssql' ? ['trustServerCertificate', 'encrypt'] : [];
       if ([...url.searchParams.keys()].some(key => !allowed.includes(key))) return false;

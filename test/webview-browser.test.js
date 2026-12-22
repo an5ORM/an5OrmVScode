@@ -143,6 +143,11 @@ test('connection webview handles edits, XSS names, busy state and narrow layouts
       check(!document.getElementById('builderSection').classList.contains('hidden'), 'Edit with connectionString must open Visual Builder');
       check(document.getElementById('connectionString').value===pgUri, 'Edit must load connectionString URL');
       check(document.getElementById('fHost').value==='db.example.com'&&document.getElementById('fPort').value==='5433'&&document.getElementById('fDatabase').value==='appdb'&&document.getElementById('fUser').value==='alice'&&document.getElementById('fPassword').value==='secret'&&document.getElementById('fSsl').value==='require', 'Edit must populate Visual Builder fields');
+      const mysql2Uri='mysql2://alice:secret@mysql.example.com:3307/appdb';
+      window.dispatchEvent(new MessageEvent('message',{data:{...window.fixture,root:'/other/workspace',profiles:[{id:'my2',name:'App MySQL2',provider:'mysql',connectionString:mysql2Uri}],busy:false}}));
+      [...document.querySelectorAll('.profile-actions button')].find(b=>b.textContent==='Edit').click();
+      check(!document.getElementById('builderSection').classList.contains('hidden'), 'Edit with mysql2 URI must open Visual Builder');
+      check(document.getElementById('fHost').value==='mysql.example.com'&&document.getElementById('fPort').value==='3307'&&document.getElementById('fDatabase').value==='appdb'&&document.getElementById('fUser').value==='alice'&&document.getElementById('fPassword').value==='secret', 'Edit must populate MySQL2 fields');
       const mssqlUri='sqlserver://localhost:1433;database=mydb;user=sa;password=secret;trustServerCertificate=true;encrypt=false';
       window.dispatchEvent(new MessageEvent('message',{data:{...window.fixture,root:'/other/workspace',profiles:[{id:'ms1',name:'Local MSSQL',provider:'mssql',connectionString:mssqlUri}],busy:false}}));
       [...document.querySelectorAll('.profile-actions button')].find(b=>b.textContent==='Edit').click();

@@ -9,6 +9,14 @@ export function normalizeConnectionString(root: string, value: string): string {
   if (file === ':memory:') return ':memory:';
   return `sqlite:${path.resolve(root, file)}`;
 }
+function sanitizeStderr(stderr: string | undefined): string {
+  const detail = (stderr || '').trim();
+  if (!detail) return '';
+  return detail
+    .replace(/(:\/\/[^@/]*:)[^@]*@/g, '$1••••••••@')
+    .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken)=)[^;&\s]*/gi, '$1••••••••');
+}
+
 export async function testConnection(root: string, connectionString: string, runtime: NodeRuntime = nodeRuntime()): Promise<{ latencyMs: number; provider: string }> {
   const value = normalizeConnectionString(root, connectionString);
   return new Promise((resolve, reject) => {
@@ -16,10 +24,7 @@ export async function testConnection(root: string, connectionString: string, run
       cwd: root, env: { ...process.env, ...runtime.env, DATABASE_URL: value }, timeout: 15000, maxBuffer: 64 * 1024, windowsHide: true,
     }, (error, stdout, stderr) => {
       if (error) {
-        const detail = (stderr || '').trim();
-        const safeDetail = detail
-          ? detail.replace(/(:\/\/[^@/]*:)[^@]*@/g, '$1••••••••@').replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken)=)[^;&\s]*/gi, '$1••••••••')
-          : '';
+        const safeDetail = sanitizeStderr(stderr);
         const msg = safeDetail
           ? `Connection failed: ${safeDetail}`
           : 'Connection failed. Check Node/adapter installation, the address, credentials, database and network access.';
@@ -51,8 +56,8 @@ export async function runExplorer(
       windowsHide: true,
     }, (error, stdout, stderr) => {
       if (error) {
-        const detail = (stderr || '').trim();
-        reject(new Error(detail || 'Explorer query failed.'));
+        const safeDetail = sanitizeStderr(stderr);
+        reject(new Error(safeDetail || 'Explorer query failed.'));
         return;
       }
       try {

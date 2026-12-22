@@ -59,7 +59,10 @@ test('failed metadata update restores the previous secret', async () => {
 test('provider detection and relative SQLite paths match supported adapter formats', () => {
   assert.equal(providerOf('POSTGRESQL://host/db'), 'postgres');
   assert.equal(providerOf('Server=localhost;Database=db;Password=test'), 'mssql');
+  assert.equal(providerOf('mysql2://host/db'), 'mysql');
   assert.equal(providerOf('mariadb://host/db'), 'mysql');
+  assert.equal(providerOf('Server=db.internal;Port=3306;Database=app;Uid=root;Pwd=pw'), 'mysql');
+  assert.equal(providerOf('Host=pg.internal;Port=5432;DbName=app;Username=postgres'), 'postgres');
   assert.equal(providerOf('nbase://localhost:1307'), 'nbase');
   assert.equal(providerOf('qdrant://localhost:6333?collection=articles'), 'qdrant');
   assert.equal(providerOf('qdrant:https://cloud.qdrant.io:6333?apiKey=secret'), 'qdrant');
@@ -105,6 +108,12 @@ test('isolated SQLite connection probe succeeds with project adapters', async ()
     assert.ok(fs.existsSync(path.join(root, 'probe.sqlite')));
     const secret = 'mysql://user:must-not-be-reported@127.0.0.1:1/database';
     await assert.rejects(testConnection(root, secret), error => !error.message.includes('must-not-be-reported') && /Connection failed/.test(error.message));
+    const { runExplorer } = require('../dist/connections/runtime');
+    const explorerSecret = 'mysql2://user:must-not-leak-explorer@127.0.0.1:1/database';
+    await assert.rejects(
+      runExplorer(root, explorerSecret, { action: 'tables' }),
+      error => !error.message.includes('must-not-leak-explorer')
+    );
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
