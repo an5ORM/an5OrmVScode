@@ -168,6 +168,30 @@ test('connection webview handles edits, XSS names, busy state and narrow layouts
       document.getElementById('explorerVectorSearch').click();
       const vecMsg=window.sent.filter(m=>m.type==='explorer'&&m.action==='vector').at(-1);
       check(vecMsg&&vecMsg.table==='documents'&&JSON.stringify(vecMsg.vector)==='[0.25,0.5,0.75,1]', 'Explorer vector search must send selected row vector');
+      check(document.getElementById('tabBuilder').getAttribute('role')==='tab'&&document.getElementById('tabBuilder').getAttribute('aria-selected')==='true', 'Builder sub-tab must expose tab ARIA state');
+      check(getComputedStyle(document.getElementById('workspaceTabs')).display!=='none', 'Overview must show workspace tabs');
+      check(document.getElementById('tabCount').textContent===String(document.getElementById('count').textContent), 'Connections tab badge must match profile count');
+      const tabChecks=[
+        ['wsTabExplorer','explorer','explorerSection'],
+        ['wsTabActions','actions','actionsSection'],
+        ['wsTabSettings','settings','projectSettings'],
+        ['wsTabMcp','mcp','mcpSection'],
+        ['wsTabConnections','connections','panelConnections']
+      ];
+      for(const [btnId,tabName,panelId] of tabChecks){
+        document.getElementById(btnId).click();
+        check(document.body.dataset.wsTab===tabName, 'Clicking tab must switch active workspace tab to '+tabName);
+        check(document.getElementById(btnId).getAttribute('aria-selected')==='true', 'Active tab must set aria-selected=true for '+tabName);
+        check(getComputedStyle(document.getElementById(panelId)).display!=='none', 'Active panel must be visible for '+tabName);
+        check(document.documentElement.scrollWidth<=window.innerWidth+1, 'Narrow layout must not overflow on tab '+tabName);
+      }
+      document.getElementById('wsTabActions').click();
+      check(document.querySelectorAll('#actionsSection .action-group').length===3, 'Actions tab must organize buttons into 3 groups');
+      document.getElementById('wsTabConnections').click();
+      document.getElementById('wsTabConnections').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+      check(document.body.dataset.wsTab==='explorer'&&document.activeElement.id==='wsTabExplorer', 'ArrowRight must navigate to next workspace tab');
+      window.dispatchEvent(new MessageEvent('message',{data:{...window.fixture,configureMode:true,busy:false}}));
+      check(getComputedStyle(document.getElementById('workspaceTabs')).display==='none', 'Configure screen must hide workspace tabs');
 
       document.body.dataset.testResult='passed';
     }catch(e){document.body.dataset.testResult='failed: '+e.message}},200);`;

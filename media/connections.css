@@ -38,7 +38,7 @@
 }
 *{box-sizing:border-box}
 body{margin:0;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:13px var(--vscode-font-family);line-height:1.6}
-header,main{max-width:1150px;margin:auto;padding:28px 32px}
+header,main{max-width:1150px;margin:auto;padding:24px 32px}
 header{display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--vscode-panel-border)}
 .brand{display:block;width:64px;height:64px;object-fit:contain;flex-shrink:0}
 .eyebrow,.label{font-size:10px;font-weight:600;letter-spacing:1.5px;color:var(--vscode-descriptionForeground);margin:0}
@@ -46,14 +46,33 @@ h1{font-size:26px;font-weight:600;margin:0}
 h2{font-size:15px;margin:0;font-weight:600}
 h3{font-size:13px;font-weight:600;margin:0 0 8px}
 .workspace{margin-left:auto;max-width:250px;overflow:hidden;text-overflow:ellipsis}
-.summary{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:25px;padding:0 0 26px}
+.summary{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:25px;padding:0 0 20px}
 .summary>div{display:flex;flex-direction:column;gap:5px}
 .summary strong{font-size:14px}
-.muted,.help,.footnote{color:var(--vscode-descriptionForeground)}
+.muted,.help,.footnote,.hint{color:var(--vscode-descriptionForeground)}
 .path{overflow-wrap:anywhere;font-size:11px}
-.layout{display:grid;grid-template-columns:1fr 1.15fr;gap:22px}
+
+/* Top-level Workspace Tabs */
+.workspace-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--vscode-panel-border);margin:0 0 22px;padding:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.workspace-tabs::-webkit-scrollbar{display:none}
+.ws-tab{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;white-space:nowrap;background:transparent;color:var(--vscode-descriptionForeground);border:none;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;padding:10px 14px;font-size:13px;font-weight:500;cursor:pointer;margin-bottom:-1px;transition:color 0.15s ease,background 0.15s ease,border-color 0.15s ease}
+.ws-tab:hover{color:var(--vscode-foreground);background:var(--vscode-list-hoverBackground)}
+.ws-tab.active{color:var(--vscode-foreground);font-weight:600;border-bottom-color:var(--vscode-focusBorder);background:var(--vscode-list-hoverBackground)}
+.ws-tab .count{margin-left:0}
+.ws-panel{min-width:0}
+
+/* Panel visibility controlled strictly by body[data-ws-tab] so inner widgets stay intact */
+body:not([data-ws-tab="connections"]) #panelConnections,
+body:not([data-ws-tab="explorer"]) #explorerSection,
+body:not([data-ws-tab="actions"]) #actionsSection,
+body:not([data-ws-tab="settings"]) #projectSettings,
+body:not([data-ws-tab="mcp"]) #mcpSection{display:none}
+
+.layout{display:grid;grid-template-columns:1fr 1.15fr;gap:22px;align-items:start}
 .card{border:1px solid var(--vscode-panel-border);border-radius:8px;overflow:hidden}
 .section-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--vscode-panel-border);gap:12px}
+.panel-body{padding:20px;display:flex;flex-direction:column;gap:14px}
+.panel-body>.hint,.panel-body>.help{margin:0}
 .count{font-size:11px;display:inline-block;padding:0 6px;border-radius:9px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);margin-left:5px}
 .tag{font-size:9px;letter-spacing:1px;color:var(--vscode-descriptionForeground);text-transform:uppercase}
 button{font:inherit;cursor:pointer;border:1px solid transparent;border-radius:4px;padding:7px 12px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);transition:background 0.15s ease}
@@ -89,11 +108,11 @@ input:focus,select:focus,button:focus-visible{outline:1px solid var(--vscode-foc
 .chip.active{background:var(--vscode-button-secondaryBackground);border-color:var(--vscode-focusBorder);color:var(--vscode-focusBorder);font-weight:600}
 .chip-icon{font-size:14px;flex-shrink:0}
 
-/* Mode Tabs */
-.tab-strip{display:flex;gap:4px;border-bottom:1px solid var(--vscode-panel-border);padding-bottom:6px;margin:4px 0 8px}
-.tab-item{background:transparent;color:var(--vscode-descriptionForeground);border:none;border-bottom:2px solid transparent;border-radius:0;padding:6px 12px;font-size:12px;cursor:pointer}
+/* Editor Mode Sub-Tabs (segmented control) */
+.tab-strip{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--vscode-textCodeBlock-background);border:1px solid var(--vscode-panel-border);border-radius:6px;padding:4px;margin:4px 0 8px}
+.tab-item{background:transparent;color:var(--vscode-descriptionForeground);border:1px solid transparent;border-radius:4px;padding:6px 10px;font-size:12px;font-weight:500;cursor:pointer;text-align:center}
 .tab-item:hover{color:var(--vscode-foreground)}
-.tab-item.active{color:var(--vscode-foreground);font-weight:600;border-bottom-color:var(--vscode-focusBorder)}
+.tab-item.active{background:var(--vscode-button-secondaryBackground);border-color:var(--vscode-focusBorder);color:var(--vscode-foreground);font-weight:600}
 
 /* Grid Fields */
 .form-grid{display:grid;grid-template-columns:2fr 1fr;gap:10px}
@@ -143,18 +162,30 @@ input:focus,select:focus,button:focus-visible{outline:1px solid var(--vscode-foc
 .config-tip{margin:0 20px 20px;padding:16px;background:var(--vscode-textCodeBlock-background);border-radius:4px}
 .config-tip p{font-size:11px;color:var(--vscode-descriptionForeground);margin:0 0 8px}
 .config-tip>.link{display:block;margin-top:10px}
-.tools{margin-top:28px;border-top:1px solid var(--vscode-panel-border);padding-top:22px;display:flex;gap:22px;justify-content:space-between;align-items:center}
-.tools h2{margin-top:4px}
+
+/* Action Groups & MCP Grid */
+.action-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.action-group .section-head h2,.tools-card .section-head h2{margin-top:3px}
+.action-group .help{margin:0;font-size:12px}
 .tool-buttons{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.tool-buttons-left{justify-content:flex-start}
+.mcp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mcp-item{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;border:1px solid var(--vscode-panel-border);border-radius:6px;background:var(--vscode-list-hoverBackground)}
+.mcp-item p{margin:4px 0 0;font-size:12px}
+.mcp-item button{flex-shrink:0}
+
 .footnote{font-size:11px;margin:22px 0 0}
 .notice{padding:10px 14px;border:1px solid var(--vscode-focusBorder);border-radius:4px;margin:0 0 20px;overflow-wrap:anywhere}
 .notice.error{border-color:var(--vscode-inputValidation-errorBorder);color:var(--vscode-errorForeground)}
 .hidden{display:none!important}
 
+@media(max-width:960px){
+  .action-groups{grid-template-columns:1fr}
+  .mcp-grid{grid-template-columns:1fr}
+}
 @media(max-width:860px){
   .layout{grid-template-columns:1fr}
   .summary{grid-template-columns:1fr;gap:14px}
-  .tools{align-items:flex-start;flex-direction:column}
   .tool-buttons{justify-content:flex-start}
 }
 @media(max-width:440px){
@@ -162,11 +193,18 @@ input:focus,select:focus,button:focus-visible{outline:1px solid var(--vscode-foc
   .provider-chips{grid-template-columns:repeat(2,1fr)}
   .form-grid{grid-template-columns:1fr}
   .workspace{margin-left:0;width:100%;max-width:none}
+  .ws-tab{padding:9px 11px;font-size:12px}
+  .mcp-item{flex-direction:column;align-items:flex-start}
+  .project-settings summary{padding:14px}
+  .quick-presets{flex-wrap:wrap}
+  .sqlite-input-row{flex-wrap:wrap}
+  .sqlite-input-row input{flex:1;min-width:120px}
 }
 
 .header-help{margin:4px 0 0;color:var(--vscode-descriptionForeground);font-size:12px}
-.project-settings{margin-bottom:20px}
-.project-settings summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;cursor:pointer}
+.project-settings{margin-bottom:0}
+.project-settings summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;cursor:default;list-style:none}
+.project-settings summary::-webkit-details-marker{display:none}
 .project-settings summary>span:first-child{display:flex;flex-direction:column;gap:3px}
 .project-settings summary .muted{font-size:12px}
 .setup-guide{display:flex;flex-wrap:wrap;gap:12px 26px;margin:0 0 22px;color:var(--vscode-descriptionForeground);font-size:12px}
@@ -175,23 +213,23 @@ input:focus,select:focus,button:focus-visible{outline:1px solid var(--vscode-foc
 .preset-toolbar button{font-size:11px;padding:5px 9px}
 input:invalid:not(:placeholder-shown){border-color:var(--vscode-inputValidation-errorBorder)}
 form input,form select{min-width:0}
-.summary>div,.card,.field-col{min-width:0}
-@media(max-width:440px){.project-settings summary{padding:14px}.quick-presets{flex-wrap:wrap}.sqlite-input-row{flex-wrap:wrap}.sqlite-input-row input{flex:1;min-width:120px}}
+.summary>div,.card,.field-col,.mcp-item>div{min-width:0}
 
 .google-connect{padding:16px;border:1px solid var(--vscode-focusBorder);border-radius:8px;background:var(--vscode-list-hoverBackground)}
 .google-connect details{border-top:1px solid var(--vscode-panel-border);padding-top:12px}
 .google-connect details summary{cursor:pointer;font-weight:600}
 .google-connect .field-group{display:flex;flex-direction:column;gap:5px;margin:12px 0}
 
-.layout{align-items:start}
 .manual-sheets summary{cursor:pointer;font-weight:600;margin-bottom:12px}
 
 /* Configuration is a focused screen; tooling opens with the project overview. */
 body:not(.editor-open) #connectionEditor{display:none}
 body:not(.editor-open) .layout{grid-template-columns:1fr}
 body:not(.configure-view) .setup-guide{display:none}
-.configure-view .summary,.configure-view #projectSettings,.configure-view .layout>section:first-child,.configure-view .tools,.configure-view .config-tip,.configure-view .footnote{display:none}
+.configure-view .summary,.configure-view .workspace-tabs,.configure-view #projectSettings,.configure-view #explorerSection,.configure-view #actionsSection,.configure-view #mcpSection,.configure-view .layout>section:first-child,.configure-view .config-tip,.configure-view .footnote{display:none}
+.configure-view #panelConnections{display:block!important}
 .configure-view .layout{grid-template-columns:minmax(0,1fr);max-width:850px;margin-inline:auto}
+
 .explorer-controls{display:flex;flex-direction:column;gap:8px;width:100%}
 .explorer-controls .field-row{display:flex;gap:8px;flex-wrap:wrap}
 .explorer-controls .field-row>*{flex:1;min-width:140px}

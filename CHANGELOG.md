@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.3.12] - 2026-12-25
+
+### Changed
+- **Tabbed Workspace Tooling webview UI (`media/connections.html`, `media/connections.css`, `media/connections.js`)** — organized the overview into five top-level tabs (**Connections**, **Explorer**, **Actions**, **Settings**, **MCP & Agent**) with full `role="tablist"` / `role="tab"` / `aria-selected` / `aria-controls` accessibility, keyboard navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`), a synchronized profile count badge on the Connections tab, horizontal scrolling on narrow viewports (420px), grouped action cards (**Schema & Sync**, **Migrations**, **Snapshots & Cleanup**), descriptive MCP & Agent action cards, and segmented ARIA sub-tabs for **Visual Builder** vs **Raw Connection String**. Focused `configureMode` continues to hide workspace tabs and unrelated panels; verified in `test/webview-browser.test.js`.
+
 ### Fixed
 - **Read-only CTE (`WITH ... SELECT`) and mutation-keyword hardening in MCP query guard (`src/mcp/select-query.ts`, `src/mcp/tools.ts`)** — updated `assertSelectQuery()` to allow single-statement read-only `WITH ... SELECT` (including `WITH RECURSIVE`) CTEs alongside `SELECT` across `an5_query_database` and `an5_verify_query`, matching the documented MCP guardrail behavior, while expanding the blocked keyword set with `TRUNCATE`, `REPLACE`, `GRANT`, `REVOKE`, `PRAGMA`, `ATTACH`, `DETACH`, `VACUUM`, `REINDEX`, `COPY`, and `RETURNING` to reject data-modifying CTEs; verified in `test/mcp-regressions.test.js`.
 - **SQLite `file:`/`Data Source=` & PostgreSQL/MySQL ADO connection parity (`src/connections/store.ts`, `src/connections/runtime.ts`, `src/mcp/schema-reader.ts`)** — updated `providerOf()`, `normalizeConnectionString()`, and `loadSchemaModels()` to classify `file:` URIs, `Data Source=:memory:` / `*.sqlite`/`*.sqlite3`/`*.db` (including relative path normalization), MySQL `AllowPublicKeyRetrieval`/`AllowUserVariables`, and PostgreSQL ADO/libpq `Port=5432`/`Host=` hints accurately while keeping SQL Server `Data Source=<host>` on `mssql`; verified in `test/connections.test.js`.

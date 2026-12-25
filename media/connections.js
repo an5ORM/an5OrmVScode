@@ -12,6 +12,20 @@
   let settingsDirty = false;
   const settingKeys = ['schemaDir', 'typescriptDir', 'typescriptMetadata', 'pythonMetadata', 'dotnetDir', 'golangDir', 'rustDir', 'javaDir', 'kotlinDir', 'swiftDir'];
   const vectorProviders = ['nbase', 'qdrant', 'chroma', 'pinecone', 'weaviate', 'milvus'];
+  const wsTabs = ['connections', 'explorer', 'actions', 'settings', 'mcp'];
+
+  function setWorkspaceTab(tab, focusTab = false) {
+    const nextTab = wsTabs.includes(tab) ? tab : 'connections';
+    document.body.dataset.wsTab = nextTab;
+    document.querySelectorAll('#workspaceTabs .ws-tab').forEach(btn => {
+      const selected = btn.dataset.wsTab === nextTab;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-selected', String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+      if (selected && focusTab) btn.focus();
+    });
+    if (nextTab === 'settings') $('projectSettings').open = true;
+  }
 
   const send = (type, data = {}) => vscode.postMessage({ type, root: state.root, ...data });
 
@@ -119,6 +133,8 @@
     $('connectionString').required = tab === 'raw' && !editing;
     $('tabBuilder').setAttribute('aria-pressed', String(tab === 'builder'));
     $('tabRaw').setAttribute('aria-pressed', String(tab === 'raw'));
+    $('tabBuilder').setAttribute('aria-selected', String(tab === 'builder'));
+    $('tabRaw').setAttribute('aria-selected', String(tab === 'raw'));
     $('tabBuilder').classList.toggle('active', tab === 'builder');
     $('tabRaw').classList.toggle('active', tab === 'raw');
     $('builderSection').classList.toggle('hidden', tab !== 'builder');
@@ -331,6 +347,7 @@
   }
 
   function edit(profile) {
+    if (!state.configureMode) setWorkspaceTab('connections');
     document.body.classList.add('editor-open');
     $('form').reset();
     editing = profile?.id; draftChanged = false;
@@ -434,6 +451,7 @@
     $('config').textContent = next.configPath || 'Not created';
     $('active').textContent = next.profiles.find(p => p.id === next.activeId)?.name || 'Project default';
     $('count').textContent = String(next.profiles.length);
+    if ($('tabCount')) $('tabCount').textContent = String(next.profiles.length);
     $('empty').classList.toggle('hidden', !!next.profiles.length);
     $('restricted').classList.toggle('hidden', next.trusted);
     $('profiles').replaceChildren();
@@ -493,6 +511,19 @@
       if (!editing && state.configureMode) {
         $('name').value = `${state.workspace} · ${providerNames[currentProvider]}`;
       }
+    });
+  });
+
+  // Workspace Tabs
+  document.querySelectorAll('#workspaceTabs .ws-tab').forEach(btn => {
+    btn.addEventListener('click', () => setWorkspaceTab(btn.dataset.wsTab));
+    btn.addEventListener('keydown', event => {
+      const idx = wsTabs.indexOf(btn.dataset.wsTab);
+      if (idx === -1) return;
+      if (event.key === 'ArrowRight') { event.preventDefault(); setWorkspaceTab(wsTabs[(idx + 1) % wsTabs.length], true); }
+      else if (event.key === 'ArrowLeft') { event.preventDefault(); setWorkspaceTab(wsTabs[(idx - 1 + wsTabs.length) % wsTabs.length], true); }
+      else if (event.key === 'Home') { event.preventDefault(); setWorkspaceTab(wsTabs[0], true); }
+      else if (event.key === 'End') { event.preventDefault(); setWorkspaceTab(wsTabs[wsTabs.length - 1], true); }
     });
   });
 
