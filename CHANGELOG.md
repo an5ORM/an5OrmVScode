@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.3.13] - 2026-12-26
+
+### Added
+- **SHA-256 verified GitHub Release self-updater (`src/updater.ts`, `src/extension.ts`, `package.json`)** — added the `an5.checkUpdate` (`AN5: Check Extension Update (GitHub Releases)`) command to check `an5ORM/an5OrmVScode` GitHub Releases, verify downloaded VSIX artifacts against `SHA256SUMS.txt` before installation, and install updates in place.
+- **Release checksum artifact (`.github/workflows/ci-release.yml`)** — generated and uploaded `SHA256SUMS.txt` alongside the packaged `.vsix` asset on every GitHub Release.
+
 ## [1.3.12] - 2026-12-25
 
 ### Changed
