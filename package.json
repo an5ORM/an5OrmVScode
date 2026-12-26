@@ -2,7 +2,7 @@
   "name": "an5-orm-vscode",
   "displayName": "AN5 ORM Schema Tooling",
   "description": "AN5 ORM workspace, secure database connections, schema tooling and MCP integration.",
-  "version": "1.3.12",
+  "version": "1.3.13",
   "publisher": "an5orm",
   "author": "an5ORM",
   "homepage": "https://github.com/an5ORM/an5OrmVScode",
@@ -176,6 +176,12 @@
         "title": "AN5: Install MCP Server",
         "category": "AN5 ORM",
         "icon": "$(robot)"
+      },
+      {
+        "command": "an5.checkUpdate",
+        "title": "AN5: Check Extension Update (GitHub Releases)",
+        "category": "AN5 ORM",
+        "icon": "$(cloud-download)"
       },
       {
         "command": "an5.mcp.showConfig",

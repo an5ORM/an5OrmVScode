@@ -3,6 +3,7 @@ import { projectCommand } from './project-command';
 import { resolveWorkspace } from './mcp/workspace';
 import { SchemaView } from './schema-view';
 import { nodeRuntime } from './node-runtime';
+import { checkForExtensionUpdate } from './updater';
 import { ConnectionUi } from './connections/ui';
 import { defaultOrmConfigContent, ORM_ACTIONS, OrmActionSpec } from './orm-actions';
 import * as vscode from 'vscode';
@@ -214,6 +215,7 @@ export function activate(context: vscode.ExtensionContext) {
       { label: '$(settings-gear) Open Config File', description: 'Open or create an5Orm.config.js', command: 'an5.openConfig' },
       { label: '$(robot) Install MCP Server', description: 'Write the MCP server into this workspace', command: 'an5.mcp.install' },
       { label: '$(json) Show MCP Server Configuration', description: 'Show the MCP server configuration to copy', command: 'an5.mcp.showConfig' },
+      { label: '$(cloud-download) Check Extension Update', description: 'Check GitHub Releases for a newer AN5 ORM VSIX', command: 'an5.checkUpdate' },
     ];
     const selection = await vscode.window.showQuickPick(items, { placeHolder: 'AN5 ORM Commands' });
     if (selection) {
@@ -317,7 +319,10 @@ export function activate(context: vscode.ExtensionContext) {
   // The server is a stdio MCP server shipped with this extension. It is started
   // as a child process with a workspace folder as its working directory so it
   // discovers the project's schema, @an5/orm install and DATABASE_URL.
+  const checkUpdateTimer = setTimeout(() => { void checkForExtensionUpdate(context, true); }, 5000);
   context.subscriptions.push(
+    { dispose: () => clearTimeout(checkUpdateTimer) },
+    vscode.commands.registerCommand('an5.checkUpdate', () => checkForExtensionUpdate(context, false)),
     vscode.commands.registerCommand('an5.mcp.install', async (folder?: vscode.WorkspaceFolder) => {
       await installMcpServer(context, folder || await connections.pickFolder());
     }),

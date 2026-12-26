@@ -79,10 +79,11 @@ jobs:
             git tag "$tag" "$GITHUB_SHA"
             git push origin "$tag"
           fi
+          (cd artifacts && sha256sum *.vsix > SHA256SUMS.txt && cat SHA256SUMS.txt)
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" artifacts/*.vsix --clobber
+            gh release upload "$tag" artifacts/*.vsix artifacts/SHA256SUMS.txt --clobber
           else
-            gh release create "$tag" artifacts/*.vsix --verify-tag --title "$tag" --generate-notes
+            gh release create "$tag" artifacts/*.vsix artifacts/SHA256SUMS.txt --verify-tag --title "$tag" --generate-notes
           fi
 
   marketplace-instructions:
