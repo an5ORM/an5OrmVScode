@@ -325,6 +325,50 @@ test('explorer actions list vector collections via nbaseClient/vectorStore and p
     args: { vector: [0.5, 0.5], take: 3, collection: '2026-docs' },
   });
 
+  const hybSearched = await runExplorerAction(nbaseAdapter, JSON.stringify({
+    action: 'vector',
+    table: '2026-docs',
+    vector: [0.2, 0.8],
+    text: 'hybrid query',
+    alpha: 0.7,
+    rrfK: 60,
+    rerank: true,
+    includeText: true,
+    topK: 4,
+  }));
+  assert.equal(hybSearched.rows.length, 1);
+  assert.deepEqual(searchCalls[1], {
+    name: '2026-docs',
+    args: {
+      vector: [0.2, 0.8],
+      text: 'hybrid query',
+      alpha: 0.7,
+      rrfK: 60,
+      rerank: true,
+      includeText: true,
+      take: 4,
+      collection: '2026-docs',
+    },
+  });
+
+  const textSearched = await runExplorerAction(nbaseAdapter, JSON.stringify({
+    action: 'vector',
+    table: '2026-docs',
+    text: 'bm25 only',
+    rerank: false,
+    topK: 2,
+  }));
+  assert.equal(textSearched.rows.length, 1);
+  assert.deepEqual(searchCalls[2], {
+    name: '2026-docs',
+    args: {
+      text: 'bm25 only',
+      rerank: false,
+      take: 2,
+      collection: '2026-docs',
+    },
+  });
+
   const qdrantAdapter = {
     dialect: 'qdrant',
     vectorStoreOnly: true,

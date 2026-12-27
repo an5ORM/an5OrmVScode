@@ -553,3 +553,109 @@ test('an5_database_health checks $vectorHealth for vector-only adapters', async 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an5_list_vector_collections and an5_vector_search support NBase BM25/hybrid search with strict input guards', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-vec-search-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'node_modules', '@an5', 'adapters'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'node_modules', '@an5', 'adapters', 'index.js'),
+      `const calls = [];
+      module.exports = {
+        createAn5Adapter() {
+          return {
+            dialect: 'nbase',
+            vectorStoreOnly: true,
+            async $connect() {},
+            async $disconnect() {},
+            nbaseClient() {
+              return {
+                config: { collection: 'default_docs' },
+                client: {
+                  async listCollections() {
+                    return { collections: [{ name: 'docs_bm25' }, { name: 'docs_hybrid' }] };
+                  },
+                },
+              };
+            },
+            table(name) {
+              return {
+                async vectorSearch(args) {
+                  calls.push({ table: name, args });
+                  return [{ id: 'doc1', title: 'Neural Search', distance: 0.08 }];
+                },
+              };
+            },
+            __calls: calls,
+          };
+        },
+        getCalls() { return calls; },
+      };`,
+    );
+
+    const ws = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'nbase://localhost:1307' };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+
+    const listed = JSON.parse(await tools.an5_list_vector_collections.handler({}));
+    assert.equal(listed.provider, 'nbase');
+    assert.equal(listed.vectorOnly, true);
+    assert.deepEqual(listed.collections, ['docs_bm25', 'docs_hybrid']);
+
+    const bm25 = JSON.parse(await tools.an5_vector_search.handler({
+      table: 'docs_bm25',
+      text: 'neural search',
+      take: 3,
+      rerank: true,
+      includeText: true,
+    }));
+    assert.equal(bm25.count, 1);
+    assert.equal(bm25.rows[0].id, 'doc1');
+
+    const hyb = JSON.parse(await tools.an5_vector_search.handler({
+      table: '2026-docs',
+      vector: [0.2, 0.8],
+      text: 'hybrid neural',
+      take: 5,
+      collection: 'custom_col',
+      namespace: 'ns_a',
+      alpha: 0.7,
+      rrfK: 60,
+      rerank: true,
+      includeText: true,
+    }));
+    assert.equal(hyb.count, 1);
+
+    const calls = require(path.join(dir, 'node_modules', '@an5', 'adapters')).getCalls();
+    assert.deepEqual(calls[0], {
+      table: 'docs_bm25',
+      args: {
+        take: 3,
+        text: 'neural search',
+        collection: 'docs_bm25',
+        rerank: true,
+        includeText: true,
+      },
+    });
+    assert.deepEqual(calls[1], {
+      table: '2026-docs',
+      args: {
+        take: 5,
+        vector: [0.2, 0.8],
+        text: 'hybrid neural',
+        collection: 'custom_col',
+        namespace: 'ns_a',
+        alpha: 0.7,
+        rrfK: 60,
+        rerank: true,
+        includeText: true,
+      },
+    });
+
+    await assert.rejects(() => tools.an5_vector_search.handler({ table: 'docs_bm25' }), /non-empty vector or text/i);
+    await assert.rejects(() => tools.an5_vector_search.handler({ table: 'docs_bm25', text: 'q', alpha: 1.5 }), /alpha/i);
+    await assert.rejects(() => tools.an5_vector_search.handler({ table: 'docs_bm25', vector: [0.1, Number.NaN] }), /finite number/i);
+    await assert.rejects(() => tools.an5_list_vector_collections.handler({ extra: true }), /does not accept parameters/i);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

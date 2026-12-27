@@ -119,6 +119,8 @@ for confirmation.
 | `an5_generate_code` | Request-specific schema/API context for the calling model to write application code |
 | `an5_read_schema_file` | Raw contents of a `.an5` file (workspace-scoped) |
 | `an5_query_database` | Run a read-only `SELECT` or `WITH ... SELECT` CTE; other statements are rejected |
+| `an5_vector_search` | Run a read-only dense similarity, NBase BM25 text, or dense+BM25 hybrid vector search |
+| `an5_list_vector_collections` | List external vector collections from NBase (`listCollections`) or configured vector stores |
 | `an5_describe_table` | Table columns from the schema, else from the database |
 | `an5_database_health` | Connectivity and latency check |
 | `an5_verify_query` | Validate a read-only `SELECT` or `WITH ... SELECT` query against the live database |

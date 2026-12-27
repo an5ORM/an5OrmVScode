@@ -39,13 +39,140 @@ function sanitizeError(err: unknown): string {
     .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken)=)[^;&\s]*/gi, '$1••••••••');
 }
 
-function safeIdent(name: string, allowLeadingDigit = false): string {
+export function safeIdent(name: string, allowLeadingDigit = false): string {
   const parts = name.split('.').map(p => p.trim()).filter(Boolean);
   const re = allowLeadingDigit ? /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/ : /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
   if (!parts.length || parts.some(p => !re.test(p))) {
     throw new Error(`Invalid table or collection name "${name}".`);
   }
   return parts.join('.');
+}
+
+export interface VectorSearchParamsInput {
+  vector?: unknown;
+  text?: unknown;
+  topK?: unknown;
+  take?: unknown;
+  collection?: unknown;
+  namespace?: unknown;
+  vectorField?: unknown;
+  distanceMetric?: unknown;
+  alpha?: unknown;
+  rrfK?: unknown;
+  rerank?: unknown;
+  includeText?: unknown;
+}
+
+export function buildVectorSearchArgs(
+  input: VectorSearchParamsInput,
+  defaultTake: number,
+  maxTake: number,
+  vectorOnly: boolean,
+  table: string,
+): Record<string, unknown> {
+  let vector: number[] | undefined;
+  if (input.vector !== undefined) {
+    if (!Array.isArray(input.vector)) {
+      throw new Error('The vector option must be an array of finite numbers.');
+    }
+    if (input.vector.length > 0) {
+      if (input.vector.length > 16384) {
+        throw new Error('The vector option must not exceed 16384 dimensions.');
+      }
+      vector = input.vector.map((v) => {
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+          throw new Error('Each vector element must be a finite number.');
+        }
+        return v;
+      });
+    }
+  }
+
+  let text: string | undefined;
+  if (input.text !== undefined) {
+    if (typeof input.text !== 'string') {
+      throw new Error('The text option must be a string.');
+    }
+    const trimmed = input.text.trim();
+    if (trimmed) text = trimmed;
+  }
+
+  if (!vector && !text) {
+    throw new Error('Vector search requires a non-empty vector or text query.');
+  }
+
+  const rawTake = input.take !== undefined ? input.take : input.topK;
+  let take = defaultTake;
+  if (rawTake !== undefined) {
+    if (typeof rawTake !== 'number' || !Number.isSafeInteger(rawTake) || rawTake < 1 || rawTake > maxTake) {
+      throw new Error(`The take/topK option must be an integer between 1 and ${maxTake}.`);
+    }
+    take = rawTake;
+  }
+
+  const args: Record<string, unknown> = { take };
+  if (vector) args.vector = vector;
+  if (text !== undefined) args.text = text;
+
+  if (input.collection !== undefined) {
+    if (typeof input.collection !== 'string' || !input.collection.trim()) {
+      throw new Error('The collection option must be a non-empty string.');
+    }
+    args.collection = safeIdent(input.collection.trim(), true);
+  } else if (vectorOnly) {
+    args.collection = table;
+  }
+
+  if (input.namespace !== undefined) {
+    if (typeof input.namespace !== 'string' || !input.namespace.trim()) {
+      throw new Error('The namespace option must be a non-empty string.');
+    }
+    args.namespace = safeIdent(input.namespace.trim(), true);
+  }
+
+  if (input.vectorField !== undefined) {
+    if (typeof input.vectorField !== 'string' || !input.vectorField.trim()) {
+      throw new Error('The vectorField option must be a non-empty string.');
+    }
+    args.vectorField = safeIdent(input.vectorField.trim(), false);
+  }
+
+  if (input.distanceMetric !== undefined) {
+    if (input.distanceMetric !== 'cosine' && input.distanceMetric !== 'euclidean' && input.distanceMetric !== 'dot') {
+      throw new Error('The distanceMetric option must be one of: cosine, euclidean, dot.');
+    }
+    args.distanceMetric = input.distanceMetric;
+  }
+
+  if (input.alpha !== undefined) {
+    if (typeof input.alpha !== 'number' || !Number.isFinite(input.alpha) || input.alpha < 0 || input.alpha > 1) {
+      throw new Error('The alpha option must be a finite number between 0 and 1.');
+    }
+    args.alpha = input.alpha;
+  }
+
+  if (input.rrfK !== undefined) {
+    if (typeof input.rrfK !== 'number' || !Number.isSafeInteger(input.rrfK) || input.rrfK < 1) {
+      throw new Error('The rrfK option must be a positive integer.');
+    }
+    args.rrfK = input.rrfK;
+  }
+
+  if (input.rerank !== undefined) {
+    if (typeof input.rerank !== 'boolean') {
+      throw new Error('The rerank option must be a boolean.');
+    }
+    args.rerank = input.rerank;
+  }
+
+  if (input.includeText !== undefined) {
+    if (typeof input.includeText !== 'boolean') {
+      throw new Error('The includeText option must be a boolean.');
+    }
+    args.includeText = input.includeText;
+  }
+
+  return args;
 }
 
 function quoteIdent(name: string, provider: string): string {
@@ -73,7 +200,7 @@ export function isVectorOnlyAdapter(adapter: any): boolean {
   return adapter?.vectorStoreOnly === true || adapter?.nbaseOnly === true;
 }
 
-async function listVectorCollections(adapter: any): Promise<string[]> {
+export async function listVectorCollections(adapter: any): Promise<string[]> {
   const nbase = typeof adapter?.nbaseClient === 'function' ? adapter.nbaseClient() : null;
   if (nbase?.client && typeof nbase.client.listCollections === 'function') {
     const res = await nbase.client.listCollections();
@@ -92,7 +219,19 @@ async function listVectorCollections(adapter: any): Promise<string[]> {
 }
 
 export async function runExplorerAction(adapter: any, rawReq: string): Promise<Record<string, unknown>> {
-  const req = JSON.parse(rawReq) as { action: string; table?: string; row?: Record<string, unknown>; vector?: number[]; topK?: number };
+  const req = JSON.parse(rawReq) as {
+    action: string;
+    table?: string;
+    row?: Record<string, unknown>;
+    vector?: number[];
+    text?: string;
+    alpha?: number;
+    rrfK?: number;
+    rerank?: boolean;
+    includeText?: boolean;
+    collection?: string;
+    topK?: number;
+  };
   const provider = adapter.dialect || 'unknown';
   const vectorOnly = isVectorOnlyAdapter(adapter);
   if (req.action === 'tables') {
@@ -130,13 +269,8 @@ export async function runExplorerAction(adapter: any, rawReq: string): Promise<R
     return { row: created, rows, provider };
   }
   if (req.action === 'vector') {
-    const vector = Array.isArray(req.vector) ? req.vector.map(Number) : [];
-    const topK = typeof req.topK === 'number' && req.topK > 0 ? Math.min(req.topK, 25) : 5;
-    const rows = await adapter.table(table).vectorSearch({
-      vector,
-      take: topK,
-      ...(vectorOnly ? { collection: table } : {}),
-    });
+    const searchArgs = buildVectorSearchArgs(req, 5, 25, vectorOnly, table);
+    const rows = await adapter.table(table).vectorSearch(searchArgs);
     return { rows: Array.isArray(rows) ? rows : [], provider };
   }
   throw new Error(`Unsupported explorer action "${req.action}".`);

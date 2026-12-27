@@ -18,6 +18,7 @@ import * as path from 'path';
 import { McpTool } from './protocol';
 import { analyzeSchema, loadSchemaModels, qualifiedTable } from './schema-reader';
 import { resolveWorkspace, Workspace } from './workspace';
+import { buildVectorSearchArgs, isVectorOnlyAdapter, listVectorCollections, safeIdent } from '../connections/probe';
 
 const CONFIRM_HELP =
   'Must be true. This changes the database or writes files, so the user must have confirmed it.';
@@ -466,6 +467,107 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
           const columns = await describeColumns(adapter, parsed.table, parsed.schema);
           const table = parsed.schema ? `${parsed.schema}.${parsed.table}` : parsed.table;
           return json({ source: 'database', table, columns });
+        } finally {
+          await adapter.$disconnect().catch(() => undefined);
+        }
+      },
+    },
+
+    {
+      name: 'an5_list_vector_collections',
+      description:
+        'List available external vector collections from the configured vector database (NBase listCollections or configured Qdrant/Chroma/Pinecone/Weaviate/Milvus collection). Read-only.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: { title: 'List AN5 vector collections', ...readOnly },
+      async handler(args) {
+        if (Object.keys(args).length > 0) {
+          throw new Error('an5_list_vector_collections does not accept parameters.');
+        }
+        const ws = resolve();
+        const { createAn5Adapter } = loadAdapters(ws);
+        const adapter = await createAn5Adapter({ connectionString: ws.connectionString });
+        try {
+          await adapter.$connect();
+          const vectorOnly = isVectorOnlyAdapter(adapter);
+          const collections = await listVectorCollections(adapter);
+          return json({
+            provider: adapter.dialect || 'unknown',
+            vectorOnly,
+            collections,
+          });
+        } finally {
+          await adapter.$disconnect().catch(() => undefined);
+        }
+      },
+    },
+
+    {
+      name: 'an5_vector_search',
+      description:
+        'Run a read-only dense vector similarity, NBase BM25 text, or dense+BM25 hybrid search on a table, model, or external vector collection.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          table: { type: 'string', description: 'Table, model, or external vector collection name' },
+          vector: {
+            type: 'array',
+            items: { type: 'number' },
+            description: 'Query vector for dense or hybrid search (optional when text is provided for NBase BM25 search)',
+          },
+          text: { type: 'string', description: 'Query text for NBase BM25 text or dense+BM25 hybrid search' },
+          take: { type: 'number', description: 'Maximum results to return (1-50, default 10)' },
+          collection: { type: 'string', description: 'Optional external vector collection override' },
+          namespace: { type: 'string', description: 'Optional external vector namespace override' },
+          vectorField: { type: 'string', description: 'Vector column name for SQL/sidecar search' },
+          distanceMetric: { type: 'string', enum: ['cosine', 'euclidean', 'dot'], description: 'Similarity distance metric' },
+          alpha: { type: 'number', description: 'Hybrid dense vs BM25 weight between 0 and 1 (NBase)' },
+          rrfK: { type: 'number', description: 'Reciprocal Rank Fusion k constant (positive integer, NBase)' },
+          rerank: { type: 'boolean', description: 'Enable NBase reranking when supported' },
+          includeText: { type: 'boolean', description: 'Include indexed document text in NBase results' },
+        },
+        required: ['table'],
+        additionalProperties: false,
+      },
+      annotations: { title: 'Run AN5 vector similarity or hybrid search', ...readOnly },
+      async handler(args) {
+        const allowedOptions = [
+          'table',
+          'vector',
+          'text',
+          'take',
+          'collection',
+          'namespace',
+          'vectorField',
+          'distanceMetric',
+          'alpha',
+          'rrfK',
+          'rerank',
+          'includeText',
+        ];
+        if (Object.keys(args).some((key) => !allowedOptions.includes(key))) {
+          throw new Error(`Unknown an5_vector_search option; supported options are ${allowedOptions.join(', ')}.`);
+        }
+        if (typeof args.table !== 'string' || !args.table.trim()) {
+          throw new Error('The table option must be a non-empty string.');
+        }
+
+        const ws = resolve();
+        const { createAn5Adapter } = loadAdapters(ws);
+        const adapter = await createAn5Adapter({ connectionString: ws.connectionString });
+        try {
+          await adapter.$connect();
+          const vectorOnly = isVectorOnlyAdapter(adapter);
+          const table = safeIdent(args.table.trim(), vectorOnly);
+          const searchArgs = buildVectorSearchArgs(args, 10, 50, vectorOnly, table);
+          const rows = await adapter.table(table).vectorSearch(searchArgs);
+          const list = Array.isArray(rows) ? rows : [];
+          return json({
+            provider: adapter.dialect || 'unknown',
+            vectorOnly,
+            table,
+            count: list.length,
+            rows: list,
+          });
         } finally {
           await adapter.$disconnect().catch(() => undefined);
         }

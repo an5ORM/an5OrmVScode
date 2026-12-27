@@ -60,10 +60,24 @@ export async function testConnection(root: string, connectionString: string, run
   });
 }
 
+export interface ExplorerRequest {
+  action: 'tables' | 'rows' | 'seed' | 'vector';
+  table?: string;
+  row?: Record<string, unknown>;
+  vector?: number[];
+  text?: string;
+  alpha?: number;
+  rrfK?: number;
+  rerank?: boolean;
+  includeText?: boolean;
+  collection?: string;
+  topK?: number;
+}
+
 export async function runExplorer(
   root: string,
   connectionString: string,
-  request: { action: 'tables' | 'rows' | 'seed' | 'vector'; table?: string; row?: Record<string, unknown>; vector?: number[]; topK?: number },
+  request: ExplorerRequest,
   runtime: NodeRuntime = nodeRuntime(),
 ): Promise<Record<string, unknown>> {
   const value = normalizeConnectionString(root, connectionString);

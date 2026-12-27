@@ -405,9 +405,32 @@ export class ConnectionUi implements vscode.TreeDataProvider<Entry>, vscode.Disp
             }
           }
           const vector = Array.isArray(m.vector) ? m.vector.map(Number) : undefined;
+          const text = typeof m.text === 'string' && m.text.trim() ? m.text.trim() : undefined;
+          const alpha = typeof m.alpha === 'number' && Number.isFinite(m.alpha) ? m.alpha : undefined;
+          const rrfK = typeof m.rrfK === 'number' && Number.isSafeInteger(m.rrfK) ? m.rrfK : undefined;
+          const rerank = typeof m.rerank === 'boolean' ? m.rerank : undefined;
+          const includeText = typeof m.includeText === 'boolean' ? m.includeText : undefined;
+          const collection = typeof m.collection === 'string' && m.collection.trim() ? m.collection.trim() : undefined;
           const topK = typeof m.topK === 'number' ? m.topK : 5;
           try {
-            const res = await runExplorer(folder.uri.fsPath, cs, { action, table, row: sampleRow, vector, topK }, runtime);
+            const res = await runExplorer(
+              folder.uri.fsPath,
+              cs,
+              {
+                action,
+                table,
+                row: sampleRow,
+                vector,
+                ...(text !== undefined ? { text } : {}),
+                ...(alpha !== undefined ? { alpha } : {}),
+                ...(rrfK !== undefined ? { rrfK } : {}),
+                ...(rerank !== undefined ? { rerank } : {}),
+                ...(includeText !== undefined ? { includeText } : {}),
+                ...(collection !== undefined ? { collection } : {}),
+                topK,
+              },
+              runtime,
+            );
             void this.panel?.webview.postMessage({ type: 'explorerResult', action, table, ...res });
           } catch (err) {
             void this.panel?.webview.postMessage({ type: 'explorerError', error: err instanceof Error ? err.message : String(err) });

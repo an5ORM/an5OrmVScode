@@ -603,9 +603,26 @@
     $('explorerStatus').classList.remove('hidden');
     send('explorer', { action: 'tables' });
   });
-  $('explorerVectorMode')?.addEventListener('change', () => {
-    $('explorerVector')?.classList.toggle('hidden', $('explorerVectorMode').value !== 'custom');
-  });
+  const syncExplorerVectorInputs = () => {
+    const mode = $('explorerVectorMode')?.value || 'auto';
+    const vecInput = $('explorerVector');
+    if (vecInput) {
+      vecInput.classList.toggle('hidden', mode !== 'custom' && mode !== 'hybrid');
+      vecInput.placeholder = mode === 'hybrid'
+        ? 'Optional vector JSON (auto-sampled if blank), e.g. [0.1, 0.2, 0.3, 0.4]'
+        : 'Vector query JSON, e.g. [0.1, 0.2, 0.3, 0.4]';
+    }
+    const hybridBox = $('explorerHybridControls');
+    if (hybridBox) {
+      hybridBox.classList.toggle('hidden', mode !== 'text' && mode !== 'hybrid');
+    }
+    const alphaInput = $('explorerAlpha');
+    if (alphaInput) {
+      alphaInput.classList.toggle('hidden', mode !== 'hybrid');
+    }
+  };
+
+  $('explorerVectorMode')?.addEventListener('change', syncExplorerVectorInputs);
   $('explorerLoadRows')?.addEventListener('click', () => {
     const table = ($('explorerModel')?.value || '').trim();
     if (!table) { showError('Select a table or model first.'); return; }
@@ -624,32 +641,74 @@
     const table = ($('explorerModel')?.value || '').trim();
     if (!table) { showError('Select a table or collection first.'); return; }
     const mode = $('explorerVectorMode')?.value || 'auto';
-    let vector = [0.1, 0.2, 0.3, 0.4];
-    if (mode === 'custom') {
-      const rawVec = ($('explorerVector')?.value || '').trim();
-      try {
-        const parsed = JSON.parse(rawVec);
-        if (!Array.isArray(parsed) || !parsed.length) throw new Error();
-        vector = parsed.map(Number);
-      } catch {
-        showError('Vector query must be a JSON array of numbers, e.g. [0.1, 0.2, 0.3, 0.4].');
-        return;
-      }
-    } else if (mode.startsWith('row:')) {
-      const idx = Number(mode.slice(4));
-      const rowVec = window.__an5RowVectors?.[idx];
-      if (Array.isArray(rowVec) && rowVec.length) vector = rowVec.map(Number);
-    } else {
+    const sampleAutoVector = () => {
       const md = (state.models || []).find(m => (m.tableName || m.name) === table);
       const vecField = md?.fields?.find(f => /^Vector/i.test(f.sqlType));
       const dimMatch = vecField?.sqlType?.match(/Vector\((\d+)\)/i);
       const dim = dimMatch ? Math.min(Number(dimMatch[1]), 1536) : 4;
-      vector = Array.from({ length: dim }, (_, i) => Number((((i % 4) + 1) * 0.1).toFixed(2)));
+      return Array.from({ length: dim }, (_, i) => Number((((i % 4) + 1) * 0.1).toFixed(2)));
+    };
+
+    let vector;
+    let text;
+    let alpha;
+    let rerank;
+    let includeText;
+
+    if (mode === 'text' || mode === 'hybrid') {
+      const rawText = ($('explorerVectorText')?.value || '').trim();
+      if (!rawText) {
+        showError('Enter a text query for BM25 or hybrid search.');
+        return;
+      }
+      text = rawText;
+      if ($('explorerRerank')?.checked) rerank = true;
+      includeText = true;
     }
+
+    if (mode === 'custom' || (mode === 'hybrid' && ($('explorerVector')?.value || '').trim())) {
+      const rawVec = ($('explorerVector')?.value || '').trim();
+      try {
+        const parsed = JSON.parse(rawVec);
+        if (!Array.isArray(parsed) || !parsed.length || parsed.some(v => typeof v !== 'number' || !Number.isFinite(v))) throw new Error();
+        vector = parsed;
+      } catch {
+        showError('Vector query must be a JSON array of numbers, e.g. [0.1, 0.2, 0.3, 0.4].');
+        return;
+      }
+    } else if (mode === 'hybrid' || mode === 'auto') {
+      vector = sampleAutoVector();
+    } else if (mode.startsWith('row:')) {
+      const idx = Number(mode.slice(4));
+      const rowVec = window.__an5RowVectors?.[idx];
+      vector = Array.isArray(rowVec) && rowVec.length ? rowVec.map(Number) : sampleAutoVector();
+    }
+
+    if (mode === 'hybrid') {
+      const rawAlpha = ($('explorerAlpha')?.value || '').trim();
+      if (rawAlpha !== '') {
+        const parsedAlpha = Number(rawAlpha);
+        if (!Number.isFinite(parsedAlpha) || parsedAlpha < 0 || parsedAlpha > 1) {
+          showError('Hybrid alpha must be a number between 0 and 1.');
+          return;
+        }
+        alpha = parsedAlpha;
+      }
+    }
+
     const topK = Number($('explorerTopK')?.value || 5);
-    $('explorerStatus').textContent = `Running vector search on ${table}...`;
+    $('explorerStatus').textContent = `Running ${mode === 'text' ? 'BM25 text' : mode === 'hybrid' ? 'hybrid' : 'vector'} search on ${table}...`;
     $('explorerStatus').classList.remove('hidden');
-    send('explorer', { action: 'vector', table, vector, topK });
+    send('explorer', {
+      action: 'vector',
+      table,
+      ...(vector ? { vector } : {}),
+      ...(text !== undefined ? { text } : {}),
+      ...(alpha !== undefined ? { alpha } : {}),
+      ...(rerank !== undefined ? { rerank } : {}),
+      ...(includeText !== undefined ? { includeText } : {}),
+      topK
+    });
   });
 
   window.addEventListener('message', event => {
@@ -703,6 +762,7 @@
       window.__an5RowVectors = [];
       const vecMode = $('explorerVectorMode');
       if (vecMode) {
+        const prevMode = vecMode.value || 'auto';
         vecMode.innerHTML = '<option value="auto">Vector: Auto sample (match schema)</option>';
         rows.forEach((r, idx) => {
           if (!r || typeof r !== 'object') return;
@@ -721,11 +781,18 @@
             }
           }
         });
-        const customOpt = document.createElement('option');
-        customOpt.value = 'custom';
-        customOpt.textContent = 'Vector: Custom JSON...';
-        vecMode.appendChild(customOpt);
-        $('explorerVector')?.classList.add('hidden');
+        for (const [val, label] of [
+          ['custom', 'Vector: Custom JSON...'],
+          ['text', 'Text: BM25 query (NBase)'],
+          ['hybrid', 'Hybrid: Vector + BM25 (NBase)']
+        ]) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          vecMode.appendChild(opt);
+        }
+        if ([...vecMode.options].some(o => o.value === prevMode)) vecMode.value = prevMode;
+        syncExplorerVectorInputs();
       }
       st.textContent = m.note || `${rows.length} row(s) from ${m.table} (${m.latencyMs || 0} ms)`;
       box.innerHTML = '';
