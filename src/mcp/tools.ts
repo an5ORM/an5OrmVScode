@@ -488,7 +488,23 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         const adapter = await createAn5Adapter({ connectionString: ws.connectionString });
         try {
           await adapter.$connect();
-          return json({ connected: true, latencyMs: Date.now() - started });
+          const vectorOnly = adapter?.vectorStoreOnly === true || adapter?.nbaseOnly === true;
+          if (vectorOnly && typeof adapter.$vectorHealth === 'function') {
+            const health = await adapter.$vectorHealth();
+            if (health && !health.ok) {
+              return json({
+                connected: false,
+                provider: health.provider || adapter.dialect,
+                ...(health.endpoint ? { endpoint: health.endpoint } : {}),
+                error: health.error || 'Vector store health check failed.',
+              });
+            }
+          }
+          return json({
+            connected: true,
+            latencyMs: Date.now() - started,
+            ...(adapter?.dialect ? { provider: adapter.dialect } : {}),
+          });
         } catch (err) {
           return json({ connected: false, error: err instanceof Error ? err.message : String(err) });
         } finally {

@@ -39,9 +39,10 @@ function sanitizeError(err: unknown): string {
     .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken)=)[^;&\s]*/gi, '$1••••••••');
 }
 
-function safeIdent(name: string): string {
+function safeIdent(name: string, allowLeadingDigit = false): string {
   const parts = name.split('.').map(p => p.trim()).filter(Boolean);
-  if (!parts.length || parts.some(p => !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(p))) {
+  const re = allowLeadingDigit ? /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/ : /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
+  if (!parts.length || parts.some(p => !re.test(p))) {
     throw new Error(`Invalid table or collection name "${name}".`);
   }
   return parts.join('.');
@@ -66,25 +67,37 @@ async function fetchRows(adapter: any, table: string, provider: string): Promise
   return [];
 }
 
-function isVectorOnlyAdapter(adapter: any): boolean {
+export function isVectorOnlyAdapter(adapter: any): boolean {
   // An5Adapter uses a Proxy that returns an AdapterTableClient for unknown property names,
   // so truthiness checks like `if (adapter.vectorStoreOnly)` are true on older @an5/adapters.
   return adapter?.vectorStoreOnly === true || adapter?.nbaseOnly === true;
 }
 
-async function runExplorerAction(adapter: any, rawReq: string): Promise<Record<string, unknown>> {
+async function listVectorCollections(adapter: any): Promise<string[]> {
+  const nbase = typeof adapter?.nbaseClient === 'function' ? adapter.nbaseClient() : null;
+  if (nbase?.client && typeof nbase.client.listCollections === 'function') {
+    const res = await nbase.client.listCollections();
+    const rawList = Array.isArray(res) ? res : Array.isArray(res?.collections) ? res.collections : [];
+    const names = rawList.map((c: any) => (typeof c === 'string' ? c : c?.name || '')).filter(Boolean);
+    if (names.length) return names;
+    const configured = typeof nbase.config?.collection === 'string' ? nbase.config.collection.trim() : '';
+    return configured ? [configured] : [];
+  }
+  const store = typeof adapter?.vectorStore === 'function' ? adapter.vectorStore() : null;
+  if (store) {
+    const candidate = store.collection || store.className || store.namespace || '';
+    if (typeof candidate === 'string' && candidate.trim()) return [candidate.trim()];
+  }
+  return [];
+}
+
+export async function runExplorerAction(adapter: any, rawReq: string): Promise<Record<string, unknown>> {
   const req = JSON.parse(rawReq) as { action: string; table?: string; row?: Record<string, unknown>; vector?: number[]; topK?: number };
   const provider = adapter.dialect || 'unknown';
   const vectorOnly = isVectorOnlyAdapter(adapter);
   if (req.action === 'tables') {
     if (vectorOnly) {
-      const lister = adapter.$listCollections || adapter.listCollections;
-      if (typeof lister === 'function') {
-        const cols = await lister.call(adapter);
-        const names = Array.isArray(cols) ? cols.map((c: any) => (typeof c === 'string' ? c : c?.name || '')).filter(Boolean) : [];
-        return { tables: names, provider };
-      }
-      return { tables: [], provider };
+      return { tables: await listVectorCollections(adapter), provider };
     }
     const sql = provider === 'sqlite'
       ? "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -103,7 +116,7 @@ async function runExplorerAction(adapter: any, rawReq: string): Promise<Record<s
     }).filter(Boolean) : [];
     return { tables, provider };
   }
-  const table = safeIdent(String(req.table || '').trim());
+  const table = safeIdent(String(req.table || '').trim(), vectorOnly);
   if (req.action === 'rows') {
     if (vectorOnly) {
       return { rows: [], provider, note: 'Use Vector Search to query vector-only stores.' };
@@ -119,7 +132,11 @@ async function runExplorerAction(adapter: any, rawReq: string): Promise<Record<s
   if (req.action === 'vector') {
     const vector = Array.isArray(req.vector) ? req.vector.map(Number) : [];
     const topK = typeof req.topK === 'number' && req.topK > 0 ? Math.min(req.topK, 25) : 5;
-    const rows = await adapter.table(table).vectorSearch({ vector, topK });
+    const rows = await adapter.table(table).vectorSearch({
+      vector,
+      take: topK,
+      ...(vectorOnly ? { collection: table } : {}),
+    });
     return { rows: Array.isArray(rows) ? rows : [], provider };
   }
   throw new Error(`Unsupported explorer action "${req.action}".`);
@@ -154,4 +171,6 @@ async function main(): Promise<void> {
     if (adapter) await adapter.$disconnect().catch(() => undefined);
   }
 }
-void main();
+if (require.main === module) {
+  void main();
+}

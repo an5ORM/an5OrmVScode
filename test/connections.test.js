@@ -281,3 +281,57 @@ test('configured subprojects are discovered without dependency folders or symlin
     assert.ok(!roots.includes(path.join(dir, 'linked')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('explorer actions list vector collections via nbaseClient/vectorStore and pass take for topK', async () => {
+  const { runExplorerAction } = require('../dist/connections/probe');
+  const searchCalls = [];
+
+  const nbaseAdapter = {
+    dialect: 'nbase',
+    nbaseOnly: true,
+    vectorStoreOnly: true,
+    nbaseClient() {
+      return {
+        config: { collection: 'fallback_col' },
+        client: {
+          async listCollections() {
+            return { collections: [{ name: 'docs_v2' }, { name: 'notes-2026' }] };
+          },
+        },
+      };
+    },
+    table(name) {
+      return {
+        async vectorSearch(args) {
+          searchCalls.push({ name, args });
+          return [{ id: '1', distance: 0.1 }];
+        },
+      };
+    },
+  };
+
+  const listed = await runExplorerAction(nbaseAdapter, JSON.stringify({ action: 'tables' }));
+  assert.deepEqual(listed, { tables: ['docs_v2', 'notes-2026'], provider: 'nbase' });
+
+  const searched = await runExplorerAction(nbaseAdapter, JSON.stringify({
+    action: 'vector',
+    table: '2026-docs',
+    vector: [0.5, 0.5],
+    topK: 3,
+  }));
+  assert.equal(searched.rows.length, 1);
+  assert.deepEqual(searchCalls[0], {
+    name: '2026-docs',
+    args: { vector: [0.5, 0.5], take: 3, collection: '2026-docs' },
+  });
+
+  const qdrantAdapter = {
+    dialect: 'qdrant',
+    vectorStoreOnly: true,
+    vectorStore() {
+      return { provider: 'qdrant', collection: 'kb_items' };
+    },
+  };
+  const qListed = await runExplorerAction(qdrantAdapter, JSON.stringify({ action: 'tables' }));
+  assert.deepEqual(qListed, { tables: ['kb_items'], provider: 'qdrant' });
+});

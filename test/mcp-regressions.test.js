@@ -512,3 +512,44 @@ test('an5_describe_table and describeColumns support schema-qualified tables and
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an5_database_health checks $vectorHealth for vector-only adapters', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-vec-health-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'node_modules', '@an5', 'adapters'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'node_modules', '@an5', 'adapters', 'index.js'),
+      `module.exports = {
+        createAn5Adapter({ connectionString }) {
+          const isBad = String(connectionString).includes('down');
+          return {
+            dialect: 'qdrant',
+            vectorStoreOnly: true,
+            async $connect() {},
+            async $disconnect() {},
+            async $vectorHealth() {
+              return isBad
+                ? { ok: false, provider: 'qdrant', endpoint: 'http://localhost:6333', error: 'Qdrant 503 unavailable' }
+                : { ok: true, provider: 'qdrant', endpoint: 'http://localhost:6333' };
+            },
+          };
+        },
+      };`,
+    );
+
+    const unhealthyWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'qdrant://down:6333/docs' };
+    const unhealthyTools = Object.fromEntries(createTools(() => unhealthyWs).map(t => [t.name, t]));
+    const downRes = JSON.parse(await unhealthyTools.an5_database_health.handler({}));
+    assert.equal(downRes.connected, false);
+    assert.equal(downRes.provider, 'qdrant');
+    assert.match(downRes.error, /Qdrant 503 unavailable/);
+
+    const healthyWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'qdrant://localhost:6333/docs' };
+    const healthyTools = Object.fromEntries(createTools(() => healthyWs).map(t => [t.name, t]));
+    const upRes = JSON.parse(await healthyTools.an5_database_health.handler({}));
+    assert.equal(upRes.connected, true);
+    assert.equal(upRes.provider, 'qdrant');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
