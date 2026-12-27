@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Hardened GitHub Release self-updater (`src/updater.ts`, `test/updater.test.js`)** — replaced `startsWith` URL checks with strict `URL` validation allowing only HTTPS `github.com`, `objects.githubusercontent.com`, and `release-assets.githubusercontent.com` without userinfo, validated `html_url` before calling `openExternal`, switched VSIX and `SHA256SUMS.txt` downloads to manual redirect handling (max 5 hops, validating every `Location` target), matched `SHA256SUMS.txt` entries strictly by filename (rejecting suffix spoofs), and wrote downloaded VSIX archives into a unique `mkdtempSync` directory cleaned up in `finally`. Added unit tests in `test/updater.test.js`.
+
 ## [1.3.13] - 2026-12-26
 
 ### Added

@@ -348,7 +348,7 @@
     "watch": "tsc -watch -p ./",
     "generate:icons": "node scripts/generate-icons.js",
     "check:icons": "node scripts/check-icons.js",
-    "test": "node test/smoke.test.js && node test/snippets.test.js && node test/grammar.test.js && node test/mcp.test.js && node --test test/mcp-regressions.test.js && node --test test/orm-actions.test.js && node --test test/connections.test.js && node --test test/webview-browser.test.js && node --test test/agent-skills.test.js && node --test test/code-generation.test.js && node --test test/project-writer.test.js && node --test test/google-oauth.test.js test/project-settings.test.js",
+    "test": "node test/smoke.test.js && node test/snippets.test.js && node test/grammar.test.js && node test/mcp.test.js && node --test test/mcp-regressions.test.js && node --test test/orm-actions.test.js && node --test test/connections.test.js && node --test test/webview-browser.test.js && node --test test/agent-skills.test.js && node --test test/code-generation.test.js && node --test test/project-writer.test.js && node --test test/google-oauth.test.js test/project-settings.test.js test/updater.test.js",
     "package": "npx @vscode/vsce package --no-dependencies",
     "publish:marketplace": "npx @vscode/vsce publish --no-dependencies",
     "publish:openvsx": "npx ovsx publish",
