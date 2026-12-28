@@ -29,7 +29,7 @@ function loadAdapterModule(cwd: string): any {
   }
 }
 
-function sanitizeError(err: unknown): string {
+export function sanitizeError(err: unknown): string {
   if (!err) return 'Unknown connection error';
   let message = typeof err === 'object' && err !== null && 'message' in err && typeof (err as any).message === 'string'
     ? (err as any).message

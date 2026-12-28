@@ -18,7 +18,7 @@ import * as path from 'path';
 import { McpTool } from './protocol';
 import { analyzeSchema, loadSchemaModels, qualifiedTable } from './schema-reader';
 import { resolveWorkspace, Workspace } from './workspace';
-import { buildVectorSearchArgs, isVectorOnlyAdapter, listVectorCollections, safeIdent } from '../connections/probe';
+import { buildVectorSearchArgs, isVectorOnlyAdapter, listVectorCollections, safeIdent, sanitizeError } from '../connections/probe';
 
 const CONFIRM_HELP =
   'Must be true. This changes the database or writes files, so the user must have confirmed it.';
@@ -337,7 +337,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
             sampleRows: list.slice(0, 5),
           });
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = sanitizeError(err);
           return json({
             valid: false,
             latencyMs: Date.now() - started,
@@ -597,8 +597,8 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
               return json({
                 connected: false,
                 provider: health.provider || adapter.dialect,
-                ...(health.endpoint ? { endpoint: health.endpoint } : {}),
-                error: health.error || 'Vector store health check failed.',
+                ...(health.endpoint ? { endpoint: sanitizeError(health.endpoint) } : {}),
+                error: sanitizeError(health.error || 'Vector store health check failed.'),
               });
             }
           }
@@ -608,7 +608,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
             ...(adapter?.dialect ? { provider: adapter.dialect } : {}),
           });
         } catch (err) {
-          return json({ connected: false, error: err instanceof Error ? err.message : String(err) });
+          return json({ connected: false, error: sanitizeError(err) });
         } finally {
           await adapter.$disconnect().catch(() => undefined);
         }

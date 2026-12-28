@@ -686,3 +686,71 @@ test('an5_list_vector_collections and an5_vector_search support NBase BM25/hybri
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an5_verify_query and an5_database_health redact credentials from adapter errors', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-redact-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'node_modules', '@an5', 'adapters'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'node_modules', '@an5', 'adapters', 'index.js'),
+      `module.exports = {
+        createAn5Adapter({ connectionString }) {
+          if (String(connectionString).startsWith('qdrant:')) {
+            return {
+              dialect: 'qdrant',
+              vectorStoreOnly: true,
+              async $connect() {},
+              async $disconnect() {},
+              async $vectorHealth() {
+                return {
+                  ok: false,
+                  provider: 'qdrant',
+                  endpoint: 'https://user:endpoint-secret@qdrant.example:6333',
+                  error: 'Failed calling https://user:vector-secret@qdrant.example:6333?apiKey=key-secret',
+                };
+              },
+            };
+          }
+          return {
+            dialect: 'postgres',
+            async $connect() {
+              throw new Error('Cannot connect to postgres://admin:db-secret@localhost:5432/app;Password=kv-secret;');
+            },
+            async $disconnect() {},
+            async exec() {
+              throw new Error('Unreachable');
+            },
+          };
+        },
+      };`,
+    );
+
+    const pgWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'postgres://admin:db-secret@localhost:5432/app' };
+    const pgTools = Object.fromEntries(createTools(() => pgWs).map(t => [t.name, t]));
+
+    const verifyRes = JSON.parse(await pgTools.an5_verify_query.handler({ sql: 'SELECT 1' }));
+    assert.equal(verifyRes.valid, false);
+    assert.ok(!verifyRes.error.includes('db-secret'));
+    assert.ok(!verifyRes.error.includes('kv-secret'));
+    assert.match(verifyRes.error, /postgres:\/\/admin:••••••••@localhost:5432\/app/);
+    assert.match(verifyRes.error, /Password=••••••••/);
+
+    const healthRes = JSON.parse(await pgTools.an5_database_health.handler({}));
+    assert.equal(healthRes.connected, false);
+    assert.ok(!healthRes.error.includes('db-secret'));
+    assert.ok(!healthRes.error.includes('kv-secret'));
+    assert.match(healthRes.error, /postgres:\/\/admin:••••••••@localhost:5432\/app/);
+
+    const qWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'qdrant://localhost:6333/docs' };
+    const qTools = Object.fromEntries(createTools(() => qWs).map(t => [t.name, t]));
+
+    const vecHealthRes = JSON.parse(await qTools.an5_database_health.handler({}));
+    assert.equal(vecHealthRes.connected, false);
+    assert.ok(!vecHealthRes.endpoint.includes('endpoint-secret'));
+    assert.ok(!vecHealthRes.error.includes('vector-secret'));
+    assert.ok(!vecHealthRes.error.includes('key-secret'));
+    assert.match(vecHealthRes.error, /apiKey=••••••••/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
