@@ -378,4 +378,37 @@ test('explorer actions list vector collections via nbaseClient/vectorStore and p
   };
   const qListed = await runExplorerAction(qdrantAdapter, JSON.stringify({ action: 'tables' }));
   assert.deepEqual(qListed, { tables: ['kb_items'], provider: 'qdrant' });
+
+  const qdrantDynamic = {
+    dialect: 'qdrant',
+    vectorStoreOnly: true,
+    async $listVectorCollections() {
+      return ['live_docs', 'live_chunks'];
+    },
+    vectorStore() {
+      return { provider: 'qdrant', collection: 'kb_items' };
+    },
+  };
+  assert.deepEqual(await runExplorerAction(qdrantDynamic, JSON.stringify({ action: 'tables' })), {
+    tables: ['live_docs', 'live_chunks'],
+    provider: 'qdrant',
+  });
+
+  const milvusStoreDynamic = {
+    dialect: 'milvus',
+    vectorStoreOnly: true,
+    vectorStore() {
+      return {
+        provider: 'milvus',
+        collection: 'fallback_col',
+        async listCollections() {
+          return ['milvus_a', 'milvus_b'];
+        },
+      };
+    },
+  };
+  assert.deepEqual(await runExplorerAction(milvusStoreDynamic, JSON.stringify({ action: 'tables' })), {
+    tables: ['milvus_a', 'milvus_b'],
+    provider: 'milvus',
+  });
 });

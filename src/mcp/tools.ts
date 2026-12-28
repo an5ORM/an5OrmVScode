@@ -476,7 +476,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_list_vector_collections',
       description:
-        'List available external vector collections from the configured vector database (NBase listCollections or configured Qdrant/Chroma/Pinecone/Weaviate/Milvus collection). Read-only.',
+        'List available external vector collections from the configured vector database (NBase, Qdrant, Chroma, Pinecone, Weaviate, or Milvus). Read-only.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: { title: 'List AN5 vector collections', ...readOnly },
       async handler(args) {

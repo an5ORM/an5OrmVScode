@@ -201,6 +201,10 @@ export function isVectorOnlyAdapter(adapter: any): boolean {
 }
 
 export async function listVectorCollections(adapter: any): Promise<string[]> {
+  if (typeof adapter?.$listVectorCollections === 'function') {
+    const names = await adapter.$listVectorCollections();
+    if (Array.isArray(names) && names.length > 0) return names;
+  }
   const nbase = typeof adapter?.nbaseClient === 'function' ? adapter.nbaseClient() : null;
   if (nbase?.client && typeof nbase.client.listCollections === 'function') {
     const res = await nbase.client.listCollections();
@@ -212,6 +216,10 @@ export async function listVectorCollections(adapter: any): Promise<string[]> {
   }
   const store = typeof adapter?.vectorStore === 'function' ? adapter.vectorStore() : null;
   if (store) {
+    if (typeof store.listCollections === 'function') {
+      const names = await store.listCollections();
+      if (Array.isArray(names) && names.length > 0) return names;
+    }
     const candidate = store.collection || store.className || store.namespace || '';
     if (typeof candidate === 'string' && candidate.trim()) return [candidate.trim()];
   }

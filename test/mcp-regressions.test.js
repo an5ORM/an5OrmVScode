@@ -655,6 +655,33 @@ test('an5_list_vector_collections and an5_vector_search support NBase BM25/hybri
     await assert.rejects(() => tools.an5_vector_search.handler({ table: 'docs_bm25', text: 'q', alpha: 1.5 }), /alpha/i);
     await assert.rejects(() => tools.an5_vector_search.handler({ table: 'docs_bm25', vector: [0.1, Number.NaN] }), /finite number/i);
     await assert.rejects(() => tools.an5_list_vector_collections.handler({ extra: true }), /does not accept parameters/i);
+
+    const qdrantWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'qdrant://localhost:6333/docs' };
+    const qdrantDir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-qdrant-cols-'));
+    try {
+      fs.mkdirSync(path.join(qdrantDir, 'node_modules', '@an5', 'adapters'), { recursive: true });
+      fs.writeFileSync(
+        path.join(qdrantDir, 'node_modules', '@an5', 'adapters', 'index.js'),
+        `module.exports = {
+          createAn5Adapter() {
+            return {
+              dialect: 'qdrant',
+              vectorStoreOnly: true,
+              async $connect() {},
+              async $disconnect() {},
+              async $listVectorCollections() { return ['qdrant_docs', 'qdrant_faq']; },
+            };
+          },
+        };`,
+      );
+      const qTools = Object.fromEntries(createTools(() => ({ ...qdrantWs, root: qdrantDir })).map(t => [t.name, t]));
+      const qListed = JSON.parse(await qTools.an5_list_vector_collections.handler({}));
+      assert.equal(qListed.provider, 'qdrant');
+      assert.equal(qListed.vectorOnly, true);
+      assert.deepEqual(qListed.collections, ['qdrant_docs', 'qdrant_faq']);
+    } finally {
+      fs.rmSync(qdrantDir, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
