@@ -475,6 +475,9 @@ test('an5_describe_table and describeColumns support schema-qualified tables and
   assert.deepEqual(parseTableReference('sales.orders'), { table: 'orders', schema: 'sales' });
   assert.deepEqual(parseTableReference('[sales].[orders]'), { table: 'orders', schema: 'sales' });
   assert.deepEqual(parseTableReference('"analytics"."events"'), { table: 'events', schema: 'analytics' });
+  assert.deepEqual(parseTableReference('"analytics""v2"."user""events"'), { table: 'user"events', schema: 'analytics"v2' });
+  assert.deepEqual(parseTableReference('[a]]b].[c]]d]'), { table: 'c]d', schema: 'a]b' });
+  assert.deepEqual(parseTableReference('`rep``1`.`met``2`'), { table: 'met`2', schema: 'rep`1' });
 
   const calls = [];
   const makeStub = (dialect) => ({
@@ -488,6 +491,9 @@ test('an5_describe_table and describeColumns support schema-qualified tables and
   assert.deepEqual(calls.at(-1).params, { p_0: 'orders', p_1: 'sales' });
   await describeColumns(makeStub('postgres'), '"analytics"."events"');
   assert.deepEqual(calls.at(-1).params, { p_0: 'events', p_1: 'analytics' });
+  await describeColumns(makeStub('postgres'), 'events');
+  assert.deepEqual(calls.at(-1).params, { p_0: 'events' });
+  assert.match(calls.at(-1).sql, /c\.TABLE_SCHEMA = current_schema\(\)/);
   await describeColumns(makeStub('mysql'), '`reporting`.`metrics`');
   assert.deepEqual(calls.at(-1).params, { p_0: 'metrics', p_1: 'reporting' });
   assert.match(calls.at(-1).sql, /c\.TABLE_SCHEMA = @p_1/);
@@ -714,7 +720,9 @@ test('an5_verify_query and an5_database_health redact credentials from adapter e
           return {
             dialect: 'postgres',
             async $connect() {
-              throw new Error('Cannot connect to postgres://admin:db-secret@localhost:5432/app;Password=kv-secret;');
+              throw new Error(
+                'Cannot connect to postgres://admin:p@ss@s3cr3t@localhost:5432/app;Password="q secret;1";clientSecret=cs123;Authorization: Bearer tok_xyz_999',
+              );
             },
             async $disconnect() {},
             async exec() {
@@ -725,20 +733,25 @@ test('an5_verify_query and an5_database_health redact credentials from adapter e
       };`,
     );
 
-    const pgWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'postgres://admin:db-secret@localhost:5432/app' };
+    const pgWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'postgres://admin:p@ss@s3cr3t@localhost:5432/app' };
     const pgTools = Object.fromEntries(createTools(() => pgWs).map(t => [t.name, t]));
 
     const verifyRes = JSON.parse(await pgTools.an5_verify_query.handler({ sql: 'SELECT 1' }));
     assert.equal(verifyRes.valid, false);
-    assert.ok(!verifyRes.error.includes('db-secret'));
-    assert.ok(!verifyRes.error.includes('kv-secret'));
+    assert.ok(!verifyRes.error.includes('p@ss'));
+    assert.ok(!verifyRes.error.includes('s3cr3t'));
+    assert.ok(!verifyRes.error.includes('q secret;1'));
+    assert.ok(!verifyRes.error.includes('cs123'));
+    assert.ok(!verifyRes.error.includes('tok_xyz_999'));
     assert.match(verifyRes.error, /postgres:\/\/admin:••••••••@localhost:5432\/app/);
-    assert.match(verifyRes.error, /Password=••••••••/);
+    assert.match(verifyRes.error, /Password=••••••••;clientSecret=••••••••;Authorization: Bearer ••••••••/);
 
     const healthRes = JSON.parse(await pgTools.an5_database_health.handler({}));
     assert.equal(healthRes.connected, false);
-    assert.ok(!healthRes.error.includes('db-secret'));
-    assert.ok(!healthRes.error.includes('kv-secret'));
+    assert.ok(!healthRes.error.includes('p@ss'));
+    assert.ok(!healthRes.error.includes('s3cr3t'));
+    assert.ok(!healthRes.error.includes('q secret;1'));
+    assert.ok(!healthRes.error.includes('tok_xyz_999'));
     assert.match(healthRes.error, /postgres:\/\/admin:••••••••@localhost:5432\/app/);
 
     const qWs = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'qdrant://localhost:6333/docs' };

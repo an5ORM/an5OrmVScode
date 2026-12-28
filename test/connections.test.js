@@ -451,3 +451,23 @@ test('sanitizeStderr redacts URL passwords with @, quoted key-value secrets, and
     'see https://host:8080/path contact user@domain.com'
   );
 });
+
+test('runExplorerAction lists PostgreSQL tables relative to current_schema() without toast/temp schemas', async () => {
+  const { runExplorerAction } = require('../dist/connections/probe');
+  let capturedSql = '';
+  const pgStub = {
+    dialect: 'postgres',
+    async exec(sql) {
+      capturedSql = sql;
+      return [
+        { schema_name: 'analytics', name: 'events', is_default_schema: true },
+        { schema_name: 'public', name: 'legacy', is_default_schema: false },
+      ];
+    },
+  };
+  const listed = await runExplorerAction(pgStub, JSON.stringify({ action: 'tables' }));
+  assert.match(capturedSql, /current_schema\(\)/);
+  assert.match(capturedSql, /pg_toast%/);
+  assert.match(capturedSql, /pg_temp_%/);
+  assert.deepEqual(listed, { tables: ['events', 'public.legacy'], provider: 'postgres' });
+});

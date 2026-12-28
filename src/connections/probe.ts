@@ -29,14 +29,20 @@ function loadAdapterModule(cwd: string): any {
   }
 }
 
+/** Masks passwords inside URIs, key/value secrets, and Bearer tokens. */
+export function sanitizeSecretText(raw: string): string {
+  return raw
+    .replace(/(:\/\/[^@/\s]*:)[^\s/]*@/g, '$1••••••••@')
+    .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken|clientSecret|authToken|secret)=)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;&\s]*)/gi, '$1••••••••')
+    .replace(/(Bearer\s+)\S+/gi, '$1••••••••');
+}
+
 export function sanitizeError(err: unknown): string {
   if (!err) return 'Unknown connection error';
-  let message = typeof err === 'object' && err !== null && 'message' in err && typeof (err as any).message === 'string'
+  const message = typeof err === 'object' && err !== null && 'message' in err && typeof (err as any).message === 'string'
     ? (err as any).message
     : String(err);
-  return message
-    .replace(/(:\/\/[^@/]*:)[^@]*@/g, '$1••••••••@')
-    .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken)=)[^;&\s]*/gi, '$1••••••••');
+  return sanitizeSecretText(message);
 }
 
 export function safeIdent(name: string, allowLeadingDigit = false): string {
@@ -249,7 +255,7 @@ export async function runExplorerAction(adapter: any, rawReq: string): Promise<R
     const sql = provider === 'sqlite'
       ? "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
       : provider === 'postgres'
-        ? "SELECT table_schema AS schema_name, table_name AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_name"
+        ? "SELECT table_schema AS schema_name, table_name AS name, (table_schema = current_schema()) AS is_default_schema FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_schema NOT LIKE 'pg_toast%' AND table_schema NOT LIKE 'pg_temp_%' ORDER BY (table_schema = current_schema()) DESC, table_schema, table_name"
         : provider === 'mysql'
           ? 'SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_name'
           : "SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW') ORDER BY TABLE_NAME";
@@ -258,6 +264,11 @@ export async function runExplorerAction(adapter: any, rawReq: string): Promise<R
       const n = String(r?.name || r?.NAME || r?.table_name || r?.TABLE_NAME || '').trim();
       const s = String(r?.schema_name || r?.SCHEMA_NAME || r?.table_schema || r?.TABLE_SCHEMA || '').trim();
       if (!n) return '';
+      if (r && typeof r === 'object' && 'is_default_schema' in r) {
+        return s && !(r.is_default_schema === true || r.is_default_schema === 1 || r.is_default_schema === 't')
+          ? `${s}.${n}`
+          : n;
+      }
       if (s && s !== 'public' && s !== 'dbo') return `${s}.${n}`;
       return n;
     }).filter(Boolean) : [];

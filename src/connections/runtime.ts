@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { nodeRuntime, NodeRuntime } from '../node-runtime';
+import { sanitizeSecretText } from './probe';
 import { providerOf } from './store';
 
 export function normalizeConnectionString(root: string, value: string): string {
@@ -31,11 +32,7 @@ export function normalizeConnectionString(root: string, value: string): string {
 }
 export function sanitizeStderr(stderr: string | undefined): string {
   const detail = (stderr || '').trim();
-  if (!detail) return '';
-  return detail
-    .replace(/(:\/\/[^@/\s]*:)[^\s/]*@/g, '$1••••••••@')
-    .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken|clientSecret|authToken|secret)=)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;&\s]*)/gi, '$1••••••••')
-    .replace(/(Bearer\s+)\S+/gi, '$1••••••••');
+  return detail ? sanitizeSecretText(detail) : '';
 }
 
 export async function testConnection(root: string, connectionString: string, runtime: NodeRuntime = nodeRuntime()): Promise<{ latencyMs: number; provider: string }> {
