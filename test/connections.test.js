@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { ConnectionStore, providerOf } = require('../dist/connections/store');
-const { normalizeConnectionString, testConnection } = require('../dist/connections/runtime');
+const { normalizeConnectionString, sanitizeStderr, testConnection } = require('../dist/connections/runtime');
 const { nodeRuntime } = require('../dist/node-runtime');
 const { resolveWorkspace } = require('../dist/mcp/workspace');
 const { stdioSpec, mcpJsonEntry } = require('../dist/mcp/definition');
@@ -411,4 +411,43 @@ test('explorer actions list vector collections via nbaseClient/vectorStore and p
     tables: ['milvus_a', 'milvus_b'],
     provider: 'milvus',
   });
+});
+
+test('sanitizeStderr redacts URL passwords with @, quoted key-value secrets, and bearer tokens', () => {
+  assert.equal(sanitizeStderr(undefined), '');
+  assert.equal(sanitizeStderr('   '), '');
+
+  // URL password containing unencoded '@' must not leak the suffix after the first '@'.
+  assert.equal(
+    sanitizeStderr('connect failed for postgres://admin:p@ss@word@db.internal:5432/app?email=a@b.com'),
+    'connect failed for postgres://admin:••••••••@db.internal:5432/app?email=a@b.com'
+  );
+
+  // Quoted key-value secrets containing spaces, semicolons, and escaped quotes must be fully redacted.
+  assert.equal(
+    sanitizeStderr('Server=db.internal;Password="my secret;pass\\"1";User=sa'),
+    'Server=db.internal;Password=••••••••;User=sa'
+  );
+  assert.equal(
+    sanitizeStderr("pwd='single quoted secret';clientSecret=abc123&authToken=xyz789;secret=topsecret"),
+    'pwd=••••••••;clientSecret=••••••••&authToken=••••••••;secret=••••••••'
+  );
+
+  // Bearer tokens must be redacted without altering surrounding error text.
+  assert.equal(
+    sanitizeStderr('HTTP 401 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig'),
+    'HTTP 401 Authorization: Bearer ••••••••'
+  );
+
+  // Multiple URLs on one line must each be redacted independently without crossing whitespace.
+  assert.equal(
+    sanitizeStderr('from postgres://u1:p@1@h1/db to mysql://u2:p@2@h2/db'),
+    'from postgres://u1:••••••••@h1/db to mysql://u2:••••••••@h2/db'
+  );
+
+  // Non-secret URLs with port and email text should remain untouched.
+  assert.equal(
+    sanitizeStderr('see https://host:8080/path contact user@domain.com'),
+    'see https://host:8080/path contact user@domain.com'
+  );
 });

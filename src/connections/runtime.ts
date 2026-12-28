@@ -29,12 +29,13 @@ export function normalizeConnectionString(root: string, value: string): string {
   if (file === ':memory:') return ':memory:';
   return `sqlite:${path.resolve(root, file)}`;
 }
-function sanitizeStderr(stderr: string | undefined): string {
+export function sanitizeStderr(stderr: string | undefined): string {
   const detail = (stderr || '').trim();
   if (!detail) return '';
   return detail
-    .replace(/(:\/\/[^@/]*:)[^@]*@/g, '$1••••••••@')
-    .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken)=)[^;&\s]*/gi, '$1••••••••');
+    .replace(/(:\/\/[^@/\s]*:)[^\s/]*@/g, '$1••••••••@')
+    .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken|clientSecret|authToken|secret)=)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;&\s]*)/gi, '$1••••••••')
+    .replace(/(Bearer\s+)\S+/gi, '$1••••••••');
 }
 
 export async function testConnection(root: string, connectionString: string, runtime: NodeRuntime = nodeRuntime()): Promise<{ latencyMs: number; provider: string }> {
