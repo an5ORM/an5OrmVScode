@@ -470,8 +470,8 @@ test('snapshot MCP tools create, list, preview, and restore SQLite backups via @
   }
 });
 
-test('an5_describe_table and describeColumns support schema-qualified tables and 8-language client metadata', async () => {
-  const { describeColumns, parseTableReference } = require('../dist/mcp/describe-table');
+test('an5_describe_table and describeColumns/describeIndexes support schema-qualified tables and 8-language client metadata', async () => {
+  const { describeColumns, describeIndexes, parseTableReference } = require('../dist/mcp/describe-table');
   assert.deepEqual(parseTableReference('sales.orders'), { table: 'orders', schema: 'sales' });
   assert.deepEqual(parseTableReference('[sales].[orders]'), { table: 'orders', schema: 'sales' });
   assert.deepEqual(parseTableReference('"analytics"."events"'), { table: 'events', schema: 'analytics' });
@@ -484,6 +484,12 @@ test('an5_describe_table and describeColumns support schema-qualified tables and
     dialect,
     async exec(sql, params) {
       calls.push({ dialect, sql, params });
+      if (/pg_index|sys\.indexes|INFORMATION_SCHEMA\.STATISTICS|pragma_index_list/.test(sql)) {
+        return [{ index_name: 'ix_events_code', is_unique: 1, is_primary_key: 0, column_name: 'code' }];
+      }
+      if (/pragma_index_info/.test(sql)) {
+        return [{ name: 'code' }];
+      }
       return [{ name: 'id', type: 'int', nullable: 'NO', primary_key: 1 }];
     },
   });
@@ -498,12 +504,31 @@ test('an5_describe_table and describeColumns support schema-qualified tables and
   assert.deepEqual(calls.at(-1).params, { p_0: 'metrics', p_1: 'reporting' });
   assert.match(calls.at(-1).sql, /c\.TABLE_SCHEMA = @p_1/);
 
+  const pgIdx = await describeIndexes(makeStub('postgres'), 'events');
+  assert.deepEqual(pgIdx, [{ name: 'ix_events_code', columns: ['code'], isUnique: true, isPrimary: false }]);
+  assert.match(calls.at(-1).sql, /n\.nspname = current_schema\(\) AND ix\.indisvalid/);
+  const mssqlIdx = await describeIndexes(makeStub('mssql'), '[sales].[orders]');
+  assert.deepEqual(mssqlIdx[0].name, 'ix_events_code');
+  assert.deepEqual(calls.at(-1).params, { p_0: 'orders', p_1: 'sales' });
+  const mysqlIdx = await describeIndexes(makeStub('mysql'), '`reporting`.`metrics`');
+  assert.deepEqual(mysqlIdx[0].name, 'ix_events_code');
+  assert.match(calls.at(-1).sql, /TABLE_SCHEMA = @p_1/);
+
+  const sqliteIdx = await describeIndexes({
+    dialect: 'sqlite',
+    async exec(sql) {
+      if (/pragma_index_list/.test(sql)) return [{ name: 'sqlite_autoindex_users_1', is_unique: 1, origin: 'u' }];
+      return [{ name: 'email' }];
+    },
+  }, 'users');
+  assert.deepEqual(sqliteIdx, [{ name: 'sqlite_autoindex_users_1', columns: ['email'], isUnique: true, isPrimary: false }]);
+
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-schema-qual-'));
   try {
     fs.mkdirSync(path.join(dir, 'an5Schema'));
     fs.writeFileSync(
       path.join(dir, 'an5Schema', 'sales.an5'),
-      'model SalesOrder {\n  id INT @id\n  total DECIMAL(10, 2)\n  @@schema("sales")\n  @@map("orders")\n}\n',
+      'model SalesOrder {\n  id INT @id\n  code VARCHAR(64) @unique\n  total DECIMAL(10, 2)\n  @@schema("sales")\n  @@map("orders")\n}\n',
     );
     const ws = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'sqlserver://localhost:1433;database=app' };
     const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
@@ -511,7 +536,8 @@ test('an5_describe_table and describeColumns support schema-qualified tables and
     assert.equal(described.source, 'schema');
     assert.equal(described.name, 'SalesOrder');
     assert.equal(described.table, 'sales.orders');
-    assert.ok(described.columns.some((c) => c.name === 'total'));
+    const codeCol = described.columns.find((c) => c.name === 'code');
+    assert.ok(codeCol && codeCol.unique === true);
 
     assert.match(tools.an5_generate_client.description, /Java, Kotlin or Swift/);
   } finally {

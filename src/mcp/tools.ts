@@ -9,7 +9,7 @@
  */
 import { generateClient } from '../generate-client';
 import { projectCommand } from '../project-command';
-import { describeColumns, parseTableReference } from './describe-table';
+import { describeColumns, describeIndexes, parseTableReference } from './describe-table';
 import { assertSelectQuery } from './select-query';
 import { execFile } from 'child_process';
 import { createRequire } from 'module';
@@ -421,7 +421,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
     {
       name: 'an5_describe_table',
       description:
-        'Describe a table: prefer the .an5 model when one exists, otherwise read the live column metadata from the database.',
+        'Describe a table: prefer the .an5 model when one exists, otherwise read the live column and index metadata from the database.',
       inputSchema: {
         type: 'object',
         properties: { table: { type: 'string', description: 'Table name, e.g. "users" or "User"' } },
@@ -456,6 +456,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
               type: f.sqlType,
               nullable: f.isOptional,
               primaryKey: f.isId,
+              unique: f.isUnique,
             })),
           });
         }
@@ -465,8 +466,9 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         try {
           await adapter.$connect();
           const columns = await describeColumns(adapter, parsed.table, parsed.schema);
+          const indexes = await describeIndexes(adapter, parsed.table, parsed.schema);
           const table = parsed.schema ? `${parsed.schema}.${parsed.table}` : parsed.table;
-          return json({ source: 'database', table, columns });
+          return json({ source: 'database', table, columns, indexes });
         } finally {
           await adapter.$disconnect().catch(() => undefined);
         }

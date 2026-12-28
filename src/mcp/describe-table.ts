@@ -16,7 +16,7 @@ function stripIdentQuotes(segment: string): string {
 export function parseTableReference(rawTable: string, explicitSchema?: string): { table: string; schema?: string } {
   const trimmed = rawTable.trim();
   const segments: string[] = [];
-  const tokenPattern = /\[(?:[^\]]|\]\])+\]|"(?:[^"]|"")+"|`(?:[^`]|``)+`|[^.]+/g;
+  const tokenPattern = /\[(?:\]\]|[^\]])+\]|"(?:""|[^"])+"|`(?:``|[^`])+`|[^.]+/g;
   let match: RegExpExecArray | null;
   while ((match = tokenPattern.exec(trimmed)) !== null) {
     const clean = stripIdentQuotes(match[0]);
@@ -64,4 +64,113 @@ export async function describeColumns(adapter: any, table: string, schema?: stri
     isNullable: row.nullable === 'YES', isPrimaryKey: Number(row.primary_key) === 1,
     ...(row.max_length != null ? { maxLength: Number(row.max_length) } : {}),
     ...(row.default_value != null ? { defaultValue: String(row.default_value) } : {}) }));
+}
+
+export interface TableIndexInfo {
+  name: string;
+  columns: string[];
+  isUnique: boolean;
+  isPrimary: boolean;
+}
+
+function groupIndexRows(rows: any[]): TableIndexInfo[] {
+  const grouped = new Map<string, TableIndexInfo>();
+  for (const row of rows) {
+    const name = String(row.index_name ?? '');
+    if (!name) continue;
+    let entry = grouped.get(name);
+    if (!entry) {
+      entry = {
+        name,
+        columns: [],
+        isUnique: Boolean(row.is_unique === true || Number(row.is_unique) === 1),
+        isPrimary: Boolean(row.is_primary_key === true || Number(row.is_primary_key) === 1),
+      };
+      grouped.set(name, entry);
+    }
+    if (row.column_name) entry.columns.push(String(row.column_name));
+  }
+  return Array.from(grouped.values());
+}
+
+/** Read index metadata across SQLite, SQL Server, PostgreSQL, and MySQL. */
+export async function describeIndexes(adapter: any, rawTable: string, explicitSchema?: string): Promise<TableIndexInfo[]> {
+  const { table, schema } = parseTableReference(rawTable, explicitSchema);
+  try {
+    if (adapter.dialect === 'sqlite') {
+      const idxRows = await adapter.exec(
+        'SELECT name, [unique] AS is_unique, origin FROM pragma_index_list(@p_0)',
+        { p_0: table },
+      );
+      const indexes: TableIndexInfo[] = [];
+      for (const idx of idxRows) {
+        const colRows = await adapter.exec(
+          'SELECT name FROM pragma_index_info(@p_0) ORDER BY seqno',
+          { p_0: idx.name },
+        );
+        const columns = colRows.map((c: any) => String(c.name)).filter(Boolean);
+        if (columns.length > 0) {
+          indexes.push({
+            name: String(idx.name),
+            columns,
+            isUnique: Number(idx.is_unique) === 1,
+            isPrimary: String(idx.origin) === 'pk',
+          });
+        }
+      }
+      return indexes;
+    }
+
+    if (adapter.dialect === 'mssql') {
+      const targetSchema = schema || 'dbo';
+      const rows = await adapter.exec(
+        `SELECT i.name AS index_name, i.is_unique, i.is_primary_key, c.name AS column_name
+         FROM sys.indexes i
+         JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+         JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+         JOIN sys.tables t ON t.object_id = i.object_id
+         JOIN sys.schemas s ON s.schema_id = t.schema_id
+         WHERE t.name = @p_0 AND s.name = @p_1 AND i.name IS NOT NULL AND ic.is_included_column = 0
+         ORDER BY i.name, ic.key_ordinal`,
+        { p_0: table, p_1: targetSchema },
+      );
+      return groupIndexRows(rows);
+    }
+
+    if (adapter.dialect === 'postgres') {
+      const schemaFilter = schema ? '@p_1' : 'current_schema()';
+      const rows = await adapter.exec(
+        `SELECT i.relname AS index_name, ix.indisunique AS is_unique, ix.indisprimary AS is_primary_key, a.attname AS column_name
+         FROM pg_class t
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+         JOIN pg_index ix ON ix.indrelid = t.oid
+         JOIN pg_class i ON i.oid = ix.indexrelid
+         JOIN LATERAL unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+           ON k.attnum > 0
+           AND (ix.indnkeyatts <= 0 OR k.ord <= ix.indnkeyatts)
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+         WHERE t.relname = @p_0 AND n.nspname = ${schemaFilter} AND ix.indisvalid
+         ORDER BY i.relname, k.ord`,
+        { p_0: table, ...(schema ? { p_1: schema } : {}) },
+      );
+      return groupIndexRows(rows);
+    }
+
+    if (adapter.dialect === 'mysql') {
+      const schemaFilter = schema ? '@p_1' : 'DATABASE()';
+      const rows = await adapter.exec(
+        `SELECT INDEX_NAME AS index_name, CASE WHEN NON_UNIQUE = 0 THEN 1 ELSE 0 END AS is_unique,
+                CASE WHEN INDEX_NAME = 'PRIMARY' THEN 1 ELSE 0 END AS is_primary_key,
+                COLUMN_NAME AS column_name
+         FROM INFORMATION_SCHEMA.STATISTICS
+         WHERE TABLE_NAME = @p_0 AND TABLE_SCHEMA = ${schemaFilter}
+         ORDER BY INDEX_NAME, SEQ_IN_INDEX`,
+        { p_0: table, ...(schema ? { p_1: schema } : {}) },
+      );
+      return groupIndexRows(rows);
+    }
+  } catch {
+    return [];
+  }
+  return [];
 }
