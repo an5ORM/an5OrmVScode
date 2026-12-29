@@ -604,10 +604,17 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
               });
             }
           }
+          const provider = adapter?.dialect
+            || (typeof adapter?.listSheets === 'function' && typeof adapter?.config?.spreadsheetId === 'string'
+              ? 'googlesheets'
+              : undefined);
           return json({
             connected: true,
             latencyMs: Date.now() - started,
-            ...(adapter?.dialect ? { provider: adapter.dialect } : {}),
+            ...(provider ? { provider } : {}),
+            ...(provider === 'googlesheets' && typeof adapter?.config?.spreadsheetId === 'string'
+              ? { spreadsheetId: adapter.config.spreadsheetId }
+              : {}),
           });
         } catch (err) {
           return json({ connected: false, error: sanitizeError(err) });

@@ -793,3 +793,80 @@ test('an5_verify_query and an5_database_health redact credentials from adapter e
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('MCP an5_describe_table and an5_database_health resolve PostgreSQL UDT_NAME types and Google Sheets metadata', async () => {
+  const { describeColumns, describeIndexes } = require('../dist/mcp/describe-table');
+  const pgQueries = [];
+  const pgCols = await describeColumns(
+    {
+      dialect: 'postgres',
+      async exec(sql, params) {
+        pgQueries.push({ sql, params });
+        return [
+          { name: 'id', type: 'integer', nullable: 'NO', primary_key: 1 },
+          { name: 'embedding', type: 'vector', nullable: 'YES', primary_key: 0 },
+          { name: 'labels', type: '_text', nullable: 'YES', primary_key: 0 },
+        ];
+      },
+    },
+    'embeddings',
+  );
+  assert.match(pgQueries[0].sql, /UDT_NAME/);
+  assert.equal(pgCols.find((c) => c.name === 'embedding').type, 'vector');
+  assert.equal(pgCols.find((c) => c.name === 'labels').type, '_text');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-sheets-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'node_modules', '@an5', 'adapters'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'node_modules', '@an5', 'adapters', 'index.js'),
+      `module.exports = {
+        createAn5Adapter() {
+          return {
+            config: { spreadsheetId: 'sp_mcp_123' },
+            async $connect() {},
+            async $disconnect() {},
+            async listSheets() { return ["Team's Sheet", 'Empty']; },
+            async readRange(range) {
+              if (range === "'Team''s Sheet'!A1:ZZ1") {
+                return [['id', 'owner', 'status']];
+              }
+              return [];
+            },
+          };
+        },
+      };`,
+    );
+
+    const ws = { ...resolveWorkspace(dir), ormDir: installedOrmDir, connectionString: 'googlesheets://sp_mcp_123;apiKey=test' };
+    const tools = Object.fromEntries(createTools(() => ws).map(t => [t.name, t]));
+
+    const described = JSON.parse(await tools.an5_describe_table.handler({ table: "Team's Sheet" }));
+    assert.equal(described.source, 'database');
+    assert.equal(described.table, "Team's Sheet");
+    assert.deepEqual(described.columns, [
+      { name: 'id', type: 'string', isNullable: false, isPrimaryKey: true },
+      { name: 'owner', type: 'string', isNullable: true, isPrimaryKey: false },
+      { name: 'status', type: 'string', isNullable: true, isPrimaryKey: false },
+    ]);
+    assert.deepEqual(described.indexes, []);
+
+    const emptyCols = await describeColumns(
+      {
+        dialect: 'googlesheets',
+        async readRange() { return []; },
+      },
+      'Empty',
+    );
+    assert.deepEqual(emptyCols, []);
+    const emptyIdx = await describeIndexes({ dialect: 'googlesheets' }, 'Empty');
+    assert.deepEqual(emptyIdx, []);
+
+    const health = JSON.parse(await tools.an5_database_health.handler({}));
+    assert.equal(health.connected, true);
+    assert.equal(health.provider, 'googlesheets');
+    assert.equal(health.spreadsheetId, 'sp_mcp_123');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
