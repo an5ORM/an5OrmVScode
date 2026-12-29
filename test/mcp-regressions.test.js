@@ -816,6 +816,7 @@ test('MCP an5_describe_table and an5_database_health resolve PostgreSQL UDT_NAME
   assert.equal(pgCols.find((c) => c.name === 'labels').type, '_text');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-sheets-'));
+  const downDir = fs.mkdtempSync(path.join(os.tmpdir(), 'an5-mcp-sheets-down-'));
   try {
     fs.mkdirSync(path.join(dir, 'node_modules', '@an5', 'adapters'), { recursive: true });
     fs.writeFileSync(
@@ -832,6 +833,13 @@ test('MCP an5_describe_table and an5_database_health resolve PostgreSQL UDT_NAME
                 return [['id', 'owner', 'status']];
               }
               return [];
+            },
+            table(name) {
+              return {
+                async vectorSearch(args) {
+                  return [{ id: 'row_1', sheet: name, take: args.take }];
+                },
+              };
             },
           };
         },
@@ -862,11 +870,50 @@ test('MCP an5_describe_table and an5_database_health resolve PostgreSQL UDT_NAME
     const emptyIdx = await describeIndexes({ dialect: 'googlesheets' }, 'Empty');
     assert.deepEqual(emptyIdx, []);
 
+    const sheetVec = JSON.parse(await tools.an5_vector_search.handler({
+      table: "Team's Sheet",
+      vector: [0.25, 0.75],
+      take: 2,
+    }));
+    assert.equal(sheetVec.provider, 'googlesheets');
+    assert.equal(sheetVec.vectorOnly, false);
+    assert.equal(sheetVec.table, "Team's Sheet");
+    assert.equal(sheetVec.count, 1);
+    assert.deepEqual(sheetVec.rows, [{ id: 'row_1', sheet: "Team's Sheet", take: 2 }]);
+    await assert.rejects(
+      () => tools.an5_vector_search.handler({ table: 'Bad\nSheet', vector: [0.25, 0.75] }),
+      /Invalid table or collection name/i,
+    );
+
     const health = JSON.parse(await tools.an5_database_health.handler({}));
     assert.equal(health.connected, true);
     assert.equal(health.provider, 'googlesheets');
     assert.equal(health.spreadsheetId, 'sp_mcp_123');
+    assert.equal(health.sheetCount, 2);
+
+    fs.mkdirSync(path.join(downDir, 'node_modules', '@an5', 'adapters'), { recursive: true });
+    fs.writeFileSync(
+      path.join(downDir, 'node_modules', '@an5', 'adapters', 'index.js'),
+      `module.exports = {
+        createAn5Adapter() {
+          return {
+            config: { spreadsheetId: 'sp_mcp_down' },
+            async $connect() {},
+            async $disconnect() {},
+            async listSheets() {
+              throw new Error('GET https://svc:secret-pass@sheets.googleapis.com/v4/spreadsheets?key=my-sheet-key failed Bearer tok_live_123');
+            },
+          };
+        },
+      };`,
+    );
+    const downWs = { ...resolveWorkspace(downDir), ormDir: installedOrmDir, connectionString: 'googlesheets://sp_mcp_down;apiKey=secret' };
+    const downTools = Object.fromEntries(createTools(() => downWs).map(t => [t.name, t]));
+    const downHealth = JSON.parse(await downTools.an5_database_health.handler({}));
+    assert.equal(downHealth.connected, false);
+    assert.doesNotMatch(downHealth.error, /secret-pass|my-sheet-key|tok_live_123/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(downDir, { recursive: true, force: true });
   }
 });

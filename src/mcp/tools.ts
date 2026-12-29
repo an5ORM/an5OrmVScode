@@ -18,7 +18,15 @@ import * as path from 'path';
 import { McpTool } from './protocol';
 import { analyzeSchema, loadSchemaModels, qualifiedTable } from './schema-reader';
 import { resolveWorkspace, Workspace } from './workspace';
-import { buildVectorSearchArgs, isVectorOnlyAdapter, listVectorCollections, safeIdent, sanitizeError } from '../connections/probe';
+import {
+  buildVectorSearchArgs,
+  isGoogleSheetsAdapter,
+  isVectorOnlyAdapter,
+  listVectorCollections,
+  safeIdent,
+  safeSheetTab,
+  sanitizeError,
+} from '../connections/probe';
 
 const CONFIRM_HELP =
   'Must be true. This changes the database or writes files, so the user must have confirmed it.';
@@ -558,13 +566,14 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         const adapter = await createAn5Adapter({ connectionString: ws.connectionString });
         try {
           await adapter.$connect();
+          const googleSheets = isGoogleSheetsAdapter(adapter);
           const vectorOnly = isVectorOnlyAdapter(adapter);
-          const table = safeIdent(args.table.trim(), vectorOnly);
+          const table = googleSheets ? safeSheetTab(args.table) : safeIdent(args.table.trim(), vectorOnly);
           const searchArgs = buildVectorSearchArgs(args, 10, 50, vectorOnly, table);
           const rows = await adapter.table(table).vectorSearch(searchArgs);
           const list = Array.isArray(rows) ? rows : [];
           return json({
-            provider: adapter.dialect || 'unknown',
+            provider: adapter.dialect || (googleSheets ? 'googlesheets' : 'unknown'),
             vectorOnly,
             table,
             count: list.length,
@@ -592,7 +601,8 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
         const adapter = await createAn5Adapter({ connectionString: ws.connectionString });
         try {
           await adapter.$connect();
-          const vectorOnly = adapter?.vectorStoreOnly === true || adapter?.nbaseOnly === true;
+          const googleSheets = isGoogleSheetsAdapter(adapter);
+          const vectorOnly = isVectorOnlyAdapter(adapter);
           if (vectorOnly && typeof adapter.$vectorHealth === 'function') {
             const health = await adapter.$vectorHealth();
             if (health && !health.ok) {
@@ -604,10 +614,14 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
               });
             }
           }
-          const provider = adapter?.dialect
-            || (typeof adapter?.listSheets === 'function' && typeof adapter?.config?.spreadsheetId === 'string'
-              ? 'googlesheets'
-              : undefined);
+          let sheetCount: number | undefined;
+          if (googleSheets && typeof adapter?.listSheets === 'function') {
+            const sheets = await adapter.listSheets();
+            if (Array.isArray(sheets)) {
+              sheetCount = sheets.length;
+            }
+          }
+          const provider = adapter?.dialect || (googleSheets ? 'googlesheets' : undefined);
           return json({
             connected: true,
             latencyMs: Date.now() - started,
@@ -615,6 +629,7 @@ export function createTools(resolve: () => Workspace = () => resolveWorkspace())
             ...(provider === 'googlesheets' && typeof adapter?.config?.spreadsheetId === 'string'
               ? { spreadsheetId: adapter.config.spreadsheetId }
               : {}),
+            ...(sheetCount !== undefined ? { sheetCount } : {}),
           });
         } catch (err) {
           return json({ connected: false, error: sanitizeError(err) });

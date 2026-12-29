@@ -34,6 +34,7 @@ export function sanitizeSecretText(raw: string): string {
   return raw
     .replace(/(:\/\/[^@/\s]*:)[^\s/]*@/g, '$1••••••••@')
     .replace(/((?:password|pwd|privateKey|apiKey|token|accessToken|refreshToken|clientSecret|authToken|secret)=)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;&\s]*)/gi, '$1••••••••')
+    .replace(/((?:^|[?;&\s])key=)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;&\s]*)/gi, '$1••••••••')
     .replace(/(Bearer\s+)\S+/gi, '$1••••••••');
 }
 
@@ -62,7 +63,7 @@ export function safeIdent(name: string, allowLeadingDigit = false): string {
   return parts.join('.');
 }
 
-function safeSheetTab(name: string): string {
+export function safeSheetTab(name: string): string {
   const trimmed = name.trim();
   if (!trimmed || trimmed.length > 255 || /[\r\n\0]/.test(trimmed)) {
     throw new Error(`Invalid table or collection name "${name}".`);
