@@ -471,3 +471,37 @@ test('runExplorerAction lists PostgreSQL tables relative to current_schema() wit
   assert.match(capturedSql, /pg_temp_%/);
   assert.deepEqual(listed, { tables: ['events', 'public.legacy'], provider: 'postgres' });
 });
+
+test('probeConnection and runExplorerAction support Google Sheets listSheets and spaced tab rows without SQL SELECT 1', async () => {
+  const { probeConnection, runExplorerAction } = require('../dist/connections/probe');
+  const ranges = [];
+  const sheetsStub = {
+    config: { spreadsheetId: 'sp_probe_456' },
+    async listSheets() {
+      return ["Team's Sheet", 'Leads'];
+    },
+    async readRange(range) {
+      ranges.push(range);
+      return [
+        ['id', 'email'],
+        ['1', 'ada@example.com'],
+      ];
+    },
+    async exec() {
+      throw new Error('SQL exec must not be called on Google Sheets probe/tables');
+    },
+  };
+
+  const probe = await probeConnection(sheetsStub);
+  assert.equal(probe.provider, 'googlesheets');
+  assert.equal(probe.sheetCount, 2);
+  assert.equal(probe.spreadsheetId, 'sp_probe_456');
+
+  const listed = await runExplorerAction(sheetsStub, JSON.stringify({ action: 'tables' }));
+  assert.deepEqual(listed, { tables: ["Team's Sheet", 'Leads'], provider: 'googlesheets' });
+
+  const rows = await runExplorerAction(sheetsStub, JSON.stringify({ action: 'rows', table: "Team's Sheet" }));
+  assert.equal(rows.provider, 'googlesheets');
+  assert.deepEqual(rows.rows, [{ id: '1', email: 'ada@example.com' }]);
+  assert.equal(ranges[0], "'Team''s Sheet'!A1:ZZ51");
+});

@@ -45,6 +45,14 @@ export function sanitizeError(err: unknown): string {
   return sanitizeSecretText(message);
 }
 
+export function isGoogleSheetsAdapter(adapter: any): boolean {
+  return (
+    adapter?.dialect === 'googlesheets'
+    || (typeof adapter?.listSheets === 'function'
+      && typeof adapter?.config?.spreadsheetId === 'string')
+  );
+}
+
 export function safeIdent(name: string, allowLeadingDigit = false): string {
   const parts = name.split('.').map(p => p.trim()).filter(Boolean);
   const re = allowLeadingDigit ? /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/ : /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
@@ -52,6 +60,18 @@ export function safeIdent(name: string, allowLeadingDigit = false): string {
     throw new Error(`Invalid table or collection name "${name}".`);
   }
   return parts.join('.');
+}
+
+function safeSheetTab(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 255 || /[\r\n\0]/.test(trimmed)) {
+    throw new Error(`Invalid table or collection name "${name}".`);
+  }
+  return trimmed;
+}
+
+function escapeSheetTab(name: string): string {
+  return name.includes(' ') || /[^\w]/.test(name) ? `'${name.replace(/'/g, "''")}'` : name;
 }
 
 export interface VectorSearchParamsInput {
@@ -191,7 +211,19 @@ async function fetchRows(adapter: any, table: string, provider: string): Promise
   try {
     const rows = await adapter.table(table).findMany({ take: 50 });
     if (Array.isArray(rows)) return rows;
-  } catch { /* fall back to direct SELECT */ }
+  } catch { /* fall back to direct SELECT or readRange */ }
+  if (provider === 'googlesheets' && typeof adapter?.readRange === 'function') {
+    const raw = await adapter.readRange(`${escapeSheetTab(table)}!A1:ZZ51`);
+    if (!Array.isArray(raw) || raw.length < 2 || !Array.isArray(raw[0])) return [];
+    const headers = raw[0].map((h: any) => String(h ?? '').trim());
+    return raw.slice(1, 51).map((row: any[]) => {
+      const obj: Record<string, unknown> = {};
+      headers.forEach((h: string, idx: number) => {
+        if (h) obj[h] = row?.[idx] ?? null;
+      });
+      return obj;
+    });
+  }
   const q = quoteIdent(table, provider);
   const sql = provider === 'mssql' ? `SELECT TOP 50 * FROM ${q}` : `SELECT * FROM ${q} LIMIT 50`;
   const res = await adapter.exec(sql, {});
@@ -246,11 +278,16 @@ export async function runExplorerAction(adapter: any, rawReq: string): Promise<R
     collection?: string;
     topK?: number;
   };
-  const provider = adapter.dialect || 'unknown';
+  const sheets = isGoogleSheetsAdapter(adapter);
+  const provider = sheets ? 'googlesheets' : (adapter.dialect || 'unknown');
   const vectorOnly = isVectorOnlyAdapter(adapter);
   if (req.action === 'tables') {
     if (vectorOnly) {
       return { tables: await listVectorCollections(adapter), provider };
+    }
+    if (sheets) {
+      const listed = await adapter.listSheets();
+      return { tables: Array.isArray(listed) ? listed : [], provider };
     }
     const sql = provider === 'sqlite'
       ? "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -274,7 +311,7 @@ export async function runExplorerAction(adapter: any, rawReq: string): Promise<R
     }).filter(Boolean) : [];
     return { tables, provider };
   }
-  const table = safeIdent(String(req.table || '').trim(), vectorOnly);
+  const table = sheets ? safeSheetTab(String(req.table || '')) : safeIdent(String(req.table || '').trim(), vectorOnly);
   if (req.action === 'rows') {
     if (vectorOnly) {
       return { rows: [], provider, note: 'Use Vector Search to query vector-only stores.' };
@@ -295,28 +332,46 @@ export async function runExplorerAction(adapter: any, rawReq: string): Promise<R
   throw new Error(`Unsupported explorer action "${req.action}".`);
 }
 
+export async function probeConnection(adapter: any): Promise<Record<string, unknown>> {
+  const started = Date.now();
+  if (isVectorOnlyAdapter(adapter)) {
+    const health = typeof adapter.$vectorHealth === 'function' ? await adapter.$vectorHealth() : null;
+    if (health && !health.ok) {
+      throw new Error(health.error || `Vector store (${health.provider || adapter.dialect}) health check failed.`);
+    }
+    return {
+      latencyMs: Date.now() - started,
+      provider: (health && health.provider) || adapter.dialect,
+    };
+  }
+  if (isGoogleSheetsAdapter(adapter)) {
+    const sheetsList = await adapter.listSheets();
+    const spreadsheetId = typeof adapter?.config?.spreadsheetId === 'string' ? adapter.config.spreadsheetId : undefined;
+    return {
+      latencyMs: Date.now() - started,
+      provider: 'googlesheets',
+      sheetCount: Array.isArray(sheetsList) ? sheetsList.length : 0,
+      ...(spreadsheetId ? { spreadsheetId } : {}),
+    };
+  }
+  await adapter.exec('SELECT 1 AS an5_connection_test', {});
+  return { latencyMs: Date.now() - started, provider: adapter.dialect };
+}
+
 async function main(): Promise<void> {
   let adapter: any;
   try {
     const mod = loadAdapterModule(process.cwd());
     adapter = mod.createAn5Adapter({ connectionString: process.env.DATABASE_URL, connectionTimeout: 10000, requestTimeout: 10000 });
-    const started = Date.now();
     await adapter.$connect();
     if (process.env.AN5_EXPLORER_REQ) {
+      const started = Date.now();
       const res = await runExplorerAction(adapter, process.env.AN5_EXPLORER_REQ);
       process.stdout.write(JSON.stringify({ ...res, latencyMs: Date.now() - started }));
       return;
     }
-    if (isVectorOnlyAdapter(adapter)) {
-      const health = typeof adapter.$vectorHealth === 'function' ? await adapter.$vectorHealth() : null;
-      if (health && !health.ok) {
-        throw new Error(health.error || `Vector store (${health.provider || adapter.dialect}) health check failed.`);
-      }
-      process.stdout.write(JSON.stringify({ latencyMs: Date.now() - started, provider: (health && health.provider) || adapter.dialect }));
-    } else {
-      await adapter.exec('SELECT 1 AS an5_connection_test', {});
-      process.stdout.write(JSON.stringify({ latencyMs: Date.now() - started, provider: adapter.dialect }));
-    }
+    const probe = await probeConnection(adapter);
+    process.stdout.write(JSON.stringify(probe));
   } catch (err) {
     process.stderr.write(sanitizeError(err));
     process.exitCode = 1;
