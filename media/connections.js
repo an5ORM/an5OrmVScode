@@ -207,6 +207,8 @@
         const base = vHttps ? `${currentProvider}:https://${vHostPort}` : `${currentProvider}://${vHostPort}`;
         const params = [];
         if (currentProvider === 'nbase') {
+          const vColVal = $('fVectorCollection').value.trim();
+          if (vColVal) params.push(`collection=${encodeURIComponent(vColVal)}`);
           if (vExtra) params.push(`method=${encodeURIComponent(vExtra)}`);
           if (vTok) params.push(`token=${encodeURIComponent(vTok)}`);
         } else if (currentProvider === 'qdrant') {
@@ -287,7 +289,7 @@
         const parsed = new URL(`http://${rest}`);
         if (parsed.hash) return false;
         const allowedVec = {
-          nbase: ['method', 'token'],
+          nbase: ['collection', 'namespace', 'method', 'apiKey', 'token'],
           qdrant: ['collection', 'apiKey', 'timeoutMs'],
           chroma: ['collection', 'tenant', 'token'],
           pinecone: ['namespace', 'apiKey', 'timeoutMs'],
